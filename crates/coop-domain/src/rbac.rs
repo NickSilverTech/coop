@@ -37,6 +37,9 @@ pub enum Scope {
     TaskApprove,
     #[serde(rename = "message:read")]
     MessageRead,
+    /// Hub agent↔agent `message/send` (e.g. skill `peer.message`).
+    #[serde(rename = "message:send")]
+    MessageSend,
     #[serde(rename = "tool:invoke")]
     ToolInvoke,
     #[serde(rename = "policy:write")]
@@ -65,6 +68,7 @@ impl Scope {
             Scope::TaskPropose => "task:propose",
             Scope::TaskApprove => "task:approve",
             Scope::MessageRead => "message:read",
+            Scope::MessageSend => "message:send",
             Scope::ToolInvoke => "tool:invoke",
             Scope::PolicyWrite => "policy:write",
             Scope::AuditRead => "audit:read",
@@ -78,9 +82,11 @@ impl Scope {
     pub fn required_for_skill(skill: &str) -> Result<Self> {
         let s = skill.trim();
         Ok(match s {
+            // Data / workflow skills → A2A Task lifecycle scopes.
             "supplier.read" => Scope::TaskRead,
             "negotiate" | "investigate" => Scope::TaskExecute,
-            "peer.message" => Scope::ToolInvoke,
+            // Hub agent↔agent messaging (not a Lindle "task" verb).
+            "peer.message" => Scope::MessageSend,
             "agent.discover" | "discover" => Scope::AgentDiscover,
             "agent.register" => Scope::AgentRegister,
             "agent.delete" => Scope::AgentDelete,
@@ -129,6 +135,7 @@ impl ScopePreset {
             ScopePreset::Act => &[
                 Scope::TaskCreate,
                 Scope::TaskExecute,
+                Scope::MessageSend,
                 Scope::ToolInvoke,
                 Scope::Delegate,
             ],

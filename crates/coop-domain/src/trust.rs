@@ -55,6 +55,7 @@ impl Scope {
             | Scope::TaskPropose
             | Scope::TaskCreate
             | Scope::TaskExecute
+            | Scope::MessageSend
             | Scope::ToolInvoke
             | Scope::Delegate
             | Scope::TaskApprove => TrustScore::Medium,

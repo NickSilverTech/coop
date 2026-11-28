@@ -47,7 +47,9 @@ impl ApiKeyDirectory {
             Principal {
                 agent_id: "negotiation-b".into(),
                 tenant_id: "seller-tenant".into(),
-                roles: vec![Role::Admin],
+                // Operator: can message/send + run skills. Add Role::Admin only for
+                // registry/policy — Admin alone cannot negotiate or peer.message.
+                roles: vec![Role::Operator],
             },
         );
         d.register(

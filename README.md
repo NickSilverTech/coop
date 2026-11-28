@@ -30,25 +30,27 @@ Identity-based bands (`Low` / `Medium` / `High`) from role + credential strength
 
 **Source of truth:** [`crates/coop-domain/src/rbac.rs`](crates/coop-domain/src/rbac.rs)
 
-Scopes are fine-grained `resource:verb` capabilities (`task:read`, `task:execute`, `agent:register`, …). They are **independent** — Admin does not imply Act.
+Scopes are fine-grained `resource:verb` capabilities. They are **independent** — Admin does not imply Act.
 
-`Read` / `Consult` / `Act` / `Admin` are **presets** (bundles of scopes). Roles map to presets:
+**vs A2A `Task`:** every `message/send` returns a domain [`Task`](crates/coop-domain/src/a2a.rs) (protocol envelope). `task:*` scopes authorize workflow skills that produce those. Hub agent↔agent talk uses `message:send` (`peer.message`), not Admin scopes.
 
-| Role | Presets |
-|------|---------|
-| Reader | Read |
-| Contributor | Read + Consult |
-| Operator | Read + Consult + Act |
-| Admin | Admin only |
-| Service | all four (hub machine) |
+`Read` / `Consult` / `Act` / `Admin` are **presets**. Roles:
 
-| Example skill | Required scope | Upstream (Lindle adapters) |
-|---------------|----------------|------------------------------|
-| `supplier.read` | `task:read` | MCP `supplier-lookup` (preferred) or Orleans |
-| `negotiate` | `task:execute` | Orleans `/agents/negotiate` |
-| `investigate` | `task:execute` | Orleans `/agents/investigate` |
+| Role | Presets | Can call `negotiate` / `peer.message`? |
+|------|---------|----------------------------------------|
+| Reader | Read | no |
+| Contributor | Read + Consult | no |
+| Operator | Read + Consult + Act | **yes** |
+| Admin | Admin only | **no** (registry / audit / approve) |
+| Service | all four | yes (hub machine) |
 
-Unknown skills are denied. Demo keys: `nego-a-demo-key`=`Operator`, `nego-b-demo-key`=`Admin`, `supplier-demo-key`=`Reader`, `gateway-service-key`=`Service`.
+| Skill | Required scope | What it is |
+|-------|----------------|------------|
+| `supplier.read` | `task:read` | data skill → A2A Task |
+| `negotiate` / `investigate` | `task:execute` | workflow skill → A2A Task |
+| `peer.message` | `message:send` | agent↔agent via hub |
+
+Unknown skills are denied. Demo keys: `nego-a` / `nego-b` = **Operator** (they communicate), `supplier-demo-key`=`Reader`, `gateway-service-key`=`Service`. Pure Admin alone cannot talk through the hub — give `Operator` (or both roles) to communicating agents.
 
 ## Run locally
 

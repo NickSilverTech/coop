@@ -80,26 +80,46 @@ fn reader_cannot_act() {
 }
 
 #[test]
-fn operator_can_act_admin_cannot() {
+fn operator_can_communicate_admin_cannot() {
     let op = Principal {
         agent_id: "op".into(),
         tenant_id: "t".into(),
         roles: vec![Role::Operator],
     };
+    // Current hub path: message/send + skill (negotiate / peer.message).
     assert!(op.can_invoke(Scope::TaskExecute));
+    assert!(op.can_invoke(Scope::MessageSend));
     op.authorize("negotiate").unwrap();
+    op.authorize("peer.message").unwrap();
 
     let admin = Principal {
         agent_id: "hi".into(),
         tenant_id: "t".into(),
         roles: vec![Role::Admin],
     };
-    // Admin preset ≠ Act — managing agents is not executing skills.
+    // Admin preset ≠ Act — registry/audit only, not agent communication.
     assert!(!admin.can_invoke(Scope::TaskExecute));
+    assert!(!admin.can_invoke(Scope::MessageSend));
     assert!(admin.authorize("negotiate").is_err());
+    assert!(admin.authorize("peer.message").is_err());
     assert!(admin.can_invoke(Scope::AuditRead));
     assert!(admin.can_invoke(Scope::AgentRegister));
     admin.authorize("audit.read").unwrap();
+}
+
+#[test]
+fn demo_keys_match_communication() {
+    let dir = ApiKeyDirectory::demo();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        AUTHORIZATION,
+        HeaderValue::from_static("Bearer nego-b-demo-key"),
+    );
+    let (p, _) = dir
+        .authenticate_and_authorize(&headers, "negotiate")
+        .unwrap();
+    assert_eq!(p.agent_id, "negotiation-b");
+    p.authorize("peer.message").unwrap();
 }
 
 #[test]
@@ -129,6 +149,10 @@ fn skill_maps_to_fine_grained_scope() {
     assert_eq!(
         Scope::required_for_skill("foo.consult").unwrap(),
         Scope::AgentConsult
+    );
+    assert_eq!(
+        Scope::required_for_skill("peer.message").unwrap(),
+        Scope::MessageSend
     );
     assert!(Scope::required_for_skill("totally.unknown").is_err());
 }
