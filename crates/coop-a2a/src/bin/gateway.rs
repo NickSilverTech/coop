@@ -59,9 +59,7 @@ async fn main() -> Result<()> {
         )
         .route(
             "/health",
-            get(|| async {
-                Json(serde_json::json!({ "ok": true, "role": "orchestrator" }))
-            }),
+            get(|| async { Json(serde_json::json!({ "ok": true, "role": "orchestrator" })) }),
         )
         .route("/a2a", post(a2a_rpc))
         .layer(CorsLayer::permissive())
@@ -104,7 +102,11 @@ async fn a2a_rpc(
             let (status, code) = auth_failure(&msg);
             return (
                 status,
-                Json(JsonRpcResponse::err(req.id, code, format!("{status}: {msg}"))),
+                Json(JsonRpcResponse::err(
+                    req.id,
+                    code,
+                    format!("{status}: {msg}"),
+                )),
             )
                 .into_response();
         }
@@ -166,7 +168,11 @@ async fn a2a_rpc(
         }
         Err(e) => (
             axum::http::StatusCode::BAD_GATEWAY,
-            Json(JsonRpcResponse::err(req.id, -32002, format!("upstream error: {e}"))),
+            Json(JsonRpcResponse::err(
+                req.id,
+                -32002,
+                format!("upstream error: {e}"),
+            )),
         )
             .into_response(),
     }

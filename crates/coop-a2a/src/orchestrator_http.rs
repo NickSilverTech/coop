@@ -22,10 +22,7 @@ pub async fn connect_backends(orch: &OrchestratorConfig) -> Result<BackendRegist
         match backend.ensure_ready().await {
             Ok(()) => connected.push(backend),
             Err(e) if cfg.required => {
-                return Err(anyhow::anyhow!(
-                    "required backend `{}` failed: {e}",
-                    cfg.id
-                ));
+                return Err(anyhow::anyhow!("required backend `{}` failed: {e}", cfg.id));
             }
             Err(e) => {
                 tracing::warn!(id = %cfg.id, error = %e, "optional backend down");
@@ -61,7 +58,7 @@ fn push_skills(skills: &mut Vec<Skill>, cfg: &AgentBackendConfig) {
             id: skill_id.clone(),
             name: skill_id.clone(),
             description: format!("via backend `{}` ({:?})", cfg.id, cfg.kind),
-            scopes: Scope::from_skill(skill_id).into_iter().collect(),
+            scopes: vec![Scope::from_skill(skill_id)],
         });
     }
 }

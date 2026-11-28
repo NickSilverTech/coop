@@ -24,14 +24,16 @@ See [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md). Langfuse: [docs/TODO_LANGFUSE.
 
 ## Trust score
 
-Identity-based bands (`Low` / `Medium` / `High`) from role + credential strength. Skills require a minimum band (`supplier.read` ≥ Low; `negotiate` / `investigate` ≥ Medium). Source: [`crates/coop-domain/src/trust.rs`](crates/coop-domain/src/trust.rs).
+Identity-based bands (`Low` / `Medium` / `High`) from role + credential strength. Permission classes require a minimum band (`Read` ≥ Low; `Consult`/`Act` ≥ Medium; `Admin` ≥ High). Source: [`crates/coop-domain/src/trust.rs`](crates/coop-domain/src/trust.rs).
 
 ## RBAC
 
 **Source of truth:** [`crates/coop-domain/src/rbac.rs`](crates/coop-domain/src/rbac.rs)
 
-| Skill | Min RBAC | Min trust | Upstream |
-|-------|----------|-----------|----------|
+`Scope` is a generic permission class (`Read` / `Consult` / `Act` / `Admin`), not a product skill. Free-form skill ids map by convention: `*.read` → Read, `*.consult` → Consult, `*.admin` → Admin, else → Act.
+
+| Example skill | Scope | Min trust | Upstream (Lindle adapters) |
+|---------------|-------|-----------|------------------------------|
 | `supplier.read` | Read | Low | MCP `supplier-lookup` (preferred) or Orleans |
 | `negotiate` | Act | Medium | Orleans `/agents/negotiate` |
 | `investigate` | Act | Medium | Orleans `/agents/investigate` |

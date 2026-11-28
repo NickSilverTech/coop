@@ -1,55 +1,69 @@
-//! Generic RBAC — clear roles + levels; scopes are independent permissions.
+//! Generic RBAC — clear roles + levels; scopes are permission classes.
 //!
 //! Defined here in the **domain** layer (`coop-domain::rbac`):
 //! - [`Role`] — who you are (generic, product-agnostic)
 //! - [`RbacLevel`] — how strong the grant is
-//! - [`Scope`] — what skill/permission (A2A skill ids)
+//! - [`Scope`] — permission class (not a product skill name)
 //!
-//! AuthZ rule: principal may invoke a skill iff their highest role
-//! [`Role::max_level`] is ≥ that skill's [`Scope::required_level`].
+//! Skills are free-form strings on adapters. AuthZ maps a skill → [`Scope`]
+//! via [`Scope::from_skill`], then checks
+//! [`Role::max_level`] ≥ [`Scope::required_level`].
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
-/// Permission / A2A skill. Add variants without changing [`Role`].
+/// Permission class — independent of any product skill id.
+///
+/// Skill strings stay free-form on adapters; classify with [`Scope::from_skill`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
-    Negotiate,
-    #[serde(rename = "supplier.read")]
-    SupplierRead,
-    Investigate,
+    Read,
+    Consult,
+    Act,
+    Admin,
 }
 
 impl Scope {
-    pub fn skill_id(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
-            Scope::Negotiate => "negotiate",
-            Scope::SupplierRead => "supplier.read",
-            Scope::Investigate => "investigate",
+            Scope::Read => "read",
+            Scope::Consult => "consult",
+            Scope::Act => "act",
+            Scope::Admin => "admin",
         }
     }
 
     pub fn required_level(self) -> RbacLevel {
         match self {
-            Scope::SupplierRead => RbacLevel::Read,
-            Scope::Negotiate | Scope::Investigate => RbacLevel::Act,
+            Scope::Read => RbacLevel::Read,
+            Scope::Consult => RbacLevel::Consult,
+            Scope::Act => RbacLevel::Act,
+            Scope::Admin => RbacLevel::Admin,
         }
     }
 
-    pub fn from_skill(skill: &str) -> Result<Self> {
-        match skill {
-            "negotiate" => Ok(Scope::Negotiate),
-            "supplier.read" => Ok(Scope::SupplierRead),
-            "investigate" => Ok(Scope::Investigate),
-            other => bail!("unknown skill `{other}`"),
+    /// Classify a free-form skill id into a permission class.
+    ///
+    /// Convention: `*.read` → Read, `*.consult` → Consult, `*.admin` → Admin,
+    /// everything else (`negotiate`, `investigate`, …) → Act.
+    pub fn from_skill(skill: &str) -> Self {
+        let s = skill.trim();
+        if s.ends_with(".admin") || s == "admin" {
+            Scope::Admin
+        } else if s.ends_with(".consult") || s == "consult" {
+            Scope::Consult
+        } else if s.ends_with(".read") || s == "read" {
+            Scope::Read
+        } else {
+            Scope::Act
         }
     }
 }
 
 impl std::fmt::Display for Scope {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.skill_id())
+        f.write_str(self.as_str())
     }
 }
 
@@ -112,7 +126,7 @@ impl Principal {
     }
 
     pub fn authorize(&self, skill: &str) -> Result<()> {
-        let scope = Scope::from_skill(skill)?;
+        let scope = Scope::from_skill(skill);
         if self.can_invoke(scope) {
             Ok(())
         } else {

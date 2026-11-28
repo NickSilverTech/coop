@@ -50,10 +50,7 @@ impl LindleMcpClient {
             Message {
                 role: "agent".into(),
                 parts: vec![Part::Text {
-                    text: format!(
-                        "Supplier lookup via Lindle MCP for {}",
-                        params.supplier_id
-                    ),
+                    text: format!("Supplier lookup via Lindle MCP for {}", params.supplier_id),
                 }],
             },
         ))
@@ -117,7 +114,9 @@ impl AgentBackend for LindleMcpClient {
         self.base.config()
     }
 
-    fn ensure_ready(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
+    fn ensure_ready(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             let body = json!({
                 "jsonrpc": "2.0",
@@ -147,9 +146,8 @@ impl AgentBackend for LindleMcpClient {
         &'a self,
         skill: &'a str,
         req: &'a JsonRpcRequest,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>,
-    > {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>>
+    {
         Box::pin(async move {
             let message: Message =
                 serde_json::from_value(req.params.get("message").cloned().unwrap_or(Value::Null))

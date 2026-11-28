@@ -102,7 +102,6 @@ impl ApiKeyDirectory {
     }
 }
 
-
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(AUTHORIZATION)?

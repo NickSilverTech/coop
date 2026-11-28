@@ -42,11 +42,12 @@ pub enum IdentityProof {
 }
 
 impl Scope {
-    /// Minimum trust band required for this skill.
+    /// Minimum trust band required for this permission class.
     pub fn min_trust(self) -> TrustScore {
         match self {
-            Scope::SupplierRead => TrustScore::Low,
-            Scope::Negotiate | Scope::Investigate => TrustScore::Medium,
+            Scope::Read => TrustScore::Low,
+            Scope::Consult | Scope::Act => TrustScore::Medium,
+            Scope::Admin => TrustScore::High,
         }
     }
 }
@@ -76,7 +77,7 @@ impl Principal {
         proof: IdentityProof,
     ) -> anyhow::Result<TrustScore> {
         self.authorize(skill)?;
-        let scope = Scope::from_skill(skill)?;
+        let scope = Scope::from_skill(skill);
         let trust = self.trust_score(proof);
         if trust < scope.min_trust() {
             anyhow::bail!(

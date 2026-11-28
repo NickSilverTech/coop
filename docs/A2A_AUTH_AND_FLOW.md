@@ -5,8 +5,8 @@
 1. Agent Card advertises Bearer (and future OAuth2 / mTLS).
 2. Caller sends `Authorization: Bearer …`.
 3. `coop-identity` maps key → `Principal`.
-4. Domain: RBAC scope check **and** identity [`TrustScore`](../crates/coop-domain/src/trust.rs) floor.
-5. Gateway dispatches to Lindle Orleans or MCP.
+4. Domain: map skill → permission class (`Scope`) + RBAC check **and** identity [`TrustScore`](../crates/coop-domain/src/trust.rs) floor.
+5. Gateway dispatches to Lindle Orleans or MCP (adapters match skill strings themselves).
 
 ## Flow
 

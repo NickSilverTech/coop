@@ -8,7 +8,6 @@ use crate::models::{
 };
 use anyhow::{anyhow, bail, Context, Result};
 use coop_application::AgentBackendConfig;
-use coop_domain::Scope;
 use serde_json::{json, Value};
 
 /// Lindle Orleans HTTP adapter (specializes generic AgentsHttp).
@@ -172,9 +171,15 @@ impl AgentBackend for LindleOrleansClient {
         self.base.config()
     }
 
-    fn ensure_ready(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
+    fn ensure_ready(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            let resp = self.base.health_get().await.context("backend health request")?;
+            let resp = self
+                .base
+                .health_get()
+                .await
+                .context("backend health request")?;
             if !resp.status().is_success() {
                 bail!(
                     "agent backend `{}` not ready at {} (health HTTP {})",
@@ -197,9 +202,8 @@ impl AgentBackend for LindleOrleansClient {
         &'a self,
         skill: &'a str,
         req: &'a JsonRpcRequest,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>,
-    > {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>>
+    {
         Box::pin(async move {
             let message: Message =
                 serde_json::from_value(req.params.get("message").cloned().unwrap_or(Value::Null))
@@ -208,10 +212,11 @@ impl AgentBackend for LindleOrleansClient {
                         parts: vec![],
                     });
 
-            let task = match Scope::from_skill(skill)? {
-                Scope::Negotiate => self.negotiate(&message).await?,
-                Scope::SupplierRead => self.supplier_read(&message).await?,
-                Scope::Investigate => self.investigate(&message).await?,
+            let task = match skill {
+                "negotiate" => self.negotiate(&message).await?,
+                "supplier.read" => self.supplier_read(&message).await?,
+                "investigate" => self.investigate(&message).await?,
+                other => bail!("AgentsHttp adapter does not handle skill `{other}`"),
             };
 
             Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))

@@ -71,9 +71,10 @@ fn reader_cannot_negotiate() {
         tenant_id: "t".into(),
         roles: vec![Role::Reader],
     };
-    assert!(!p.can_invoke(Scope::Negotiate));
-    assert!(p.can_invoke(Scope::SupplierRead));
+    assert!(!p.can_invoke(Scope::Act));
+    assert!(p.can_invoke(Scope::Read));
     assert!(p.authorize("negotiate").is_err());
+    assert!(p.authorize("supplier.read").is_ok());
 }
 
 #[test]
@@ -83,8 +84,8 @@ fn admin_can_negotiate() {
         tenant_id: "t".into(),
         roles: vec![Role::Admin],
     };
-    assert!(p.can_invoke(Scope::Negotiate));
-    assert_eq!(p.level_for(Scope::Negotiate), Some(RbacLevel::Admin));
+    assert!(p.can_invoke(Scope::Act));
+    assert_eq!(p.level_for(Scope::Act), Some(RbacLevel::Admin));
     p.authorize("negotiate").unwrap();
 }
 
@@ -98,9 +99,17 @@ fn role_levels_are_generic() {
 }
 
 #[test]
+fn scope_from_skill_is_generic() {
+    assert_eq!(Scope::from_skill("supplier.read"), Scope::Read);
+    assert_eq!(Scope::from_skill("foo.consult"), Scope::Consult);
+    assert_eq!(Scope::from_skill("tenant.admin"), Scope::Admin);
+    assert_eq!(Scope::from_skill("negotiate"), Scope::Act);
+    assert_eq!(Scope::from_skill("investigate"), Scope::Act);
+    assert_eq!(Scope::from_skill("anything.custom"), Scope::Act);
+}
+
+#[test]
 fn scope_serde() {
-    assert_eq!(
-        serde_json::to_string(&Scope::SupplierRead).unwrap(),
-        "\"supplier.read\""
-    );
+    assert_eq!(serde_json::to_string(&Scope::Read).unwrap(), "\"read\"");
+    assert_eq!(serde_json::to_string(&Scope::Act).unwrap(), "\"act\"");
 }
