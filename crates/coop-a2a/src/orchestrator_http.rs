@@ -43,9 +43,7 @@ pub fn build_card(public_url: &str, orch: &OrchestratorConfig) -> AgentCard {
         push_skills(&mut skills, cfg);
     }
     let mut card = AgentCard::gateway(public_url, skills);
-    card.description =
-        "Coop A2A edge — foreign agents → generic AgentBackend adapters (Lindle Orleans / MCP)"
-            .into();
+    card.description = "Coop A2A auth hub — route to registered AgentBackend adapters.".into();
     card
 }
 

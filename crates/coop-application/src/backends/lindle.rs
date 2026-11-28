@@ -1,13 +1,11 @@
-//! Lindle Orleans — specializes generic [`AgentBackendConfig`] as [`AgentBackendKind::AgentsHttp`].
+//! AgentsHttp backend factory (optional Lindle Orleans URL).
 
 use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle};
 use anyhow::{bail, Result};
 
-/// Factory: Lindle Orleans Agents → generic HTTP agent backend config.
 pub struct LindleOrleansBackend;
 
 impl LindleOrleansBackend {
-    /// If `AGENTS_SERVICE_URL` is set, build a required AgentsHttp backend.
     pub fn from_env() -> Result<Option<AgentBackendConfig>> {
         let Ok(base_url) = std::env::var("AGENTS_SERVICE_URL") else {
             return Ok(None);
@@ -24,24 +22,35 @@ impl LindleOrleansBackend {
             bail!("AGENTS_INTERNAL_SECRET must not be empty");
         }
 
+        let skills = skills_from_env("COOP_AGENTS_SKILLS", &["task.execute", "task.read"]);
+
         Ok(Some(AgentBackendConfig {
-            id: "lindle-orleans".into(),
+            id: "agents-http".into(),
             kind: AgentBackendKind::AgentsHttp,
             base_url,
             auth_secret,
             auth_style: AuthStyle::BearerAndLindleHeader,
             health_path: "/health".into(),
             default_tenant_id: "demo-tenant".into(),
-            skills: vec![
-                "negotiate".into(),
-                "investigate".into(),
-                "supplier.read".into(),
-            ],
+            skills,
             priority: 10,
             required: true,
         }))
     }
 }
 
-/// Backward-compatible alias.
 pub type LindleBackend = LindleOrleansBackend;
+
+fn skills_from_env(var: &str, default: &[&str]) -> Vec<String> {
+    std::env::var(var)
+        .ok()
+        .map(|s| {
+            s.split(',')
+                .map(str::trim)
+                .filter(|x| !x.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .filter(|v: &Vec<String>| !v.is_empty())
+        .unwrap_or_else(|| default.iter().map(|s| (*s).to_string()).collect())
+}

@@ -35,26 +35,25 @@ impl ApiKeyDirectory {
     pub fn demo() -> Self {
         let mut d = Self::new();
         d.register(
-            "nego-a-demo-key",
+            "agent-a-demo-key",
             Principal {
-                agent_id: "negotiation-a".into(),
-                tenant_id: "buyer-tenant".into(),
+                agent_id: "agent-a".into(),
+                tenant_id: "tenant-a".into(),
                 roles: vec![Role::Operator],
             },
         );
         d.register(
-            "nego-b-demo-key",
+            "agent-b-demo-key",
             Principal {
-                agent_id: "negotiation-b".into(),
-                tenant_id: "seller-tenant".into(),
-                // Operator: live skills (read / investigate / negotiate / peer.message).
+                agent_id: "agent-b".into(),
+                tenant_id: "tenant-b".into(),
                 roles: vec![Role::Operator],
             },
         );
         d.register(
-            "supplier-demo-key",
+            "reader-demo-key",
             Principal {
-                agent_id: "supplier".into(),
+                agent_id: "reader".into(),
                 tenant_id: "shared".into(),
                 roles: vec![Role::Reader],
             },

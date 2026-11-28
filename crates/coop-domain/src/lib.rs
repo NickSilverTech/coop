@@ -2,7 +2,7 @@
 //!
 //! - [`rbac`] — Role / Scope / Principal
 //! - [`trust`] — TrustScore from identity
-//! - [`a2a`] — Task, Message, skill params
+//! - [`a2a`] — Task, Message
 
 pub mod a2a;
 pub mod rbac;

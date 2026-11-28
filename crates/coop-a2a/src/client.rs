@@ -35,7 +35,6 @@ impl A2aClient {
             .context("agent card json")
     }
 
-    /// POST raw JSON-RPC to `/a2a`.
     pub async fn forward_rpc(&self, req: &JsonRpcRequest) -> Result<JsonRpcResponse> {
         let url = format!("{}/a2a", self.base_url);
         self.http
@@ -64,33 +63,10 @@ impl A2aClient {
         };
 
         let resp = self.forward_rpc(&req).await?;
-
         if let Some(err) = resp.error {
             return Err(anyhow!("A2A error {}: {}", err.code, err.message));
         }
         let result = resp.result.ok_or_else(|| anyhow!("empty A2A result"))?;
         serde_json::from_value(result).context("decode Task")
-    }
-
-    /// Call peer Negotiation Agent `negotiate` skill.
-    pub async fn negotiate(&self, params: NegotiateParams) -> Result<Task> {
-        let message = Message {
-            role: "user".into(),
-            parts: vec![Part::Data {
-                data: serde_json::to_value(params)?,
-            }],
-        };
-        self.message_send("negotiate", message).await
-    }
-
-    /// Consult Supplier Agent for a particular supplier_id.
-    pub async fn supplier_lookup(&self, params: SupplierLookupParams) -> Result<Task> {
-        let message = Message {
-            role: "user".into(),
-            parts: vec![Part::Data {
-                data: serde_json::to_value(params)?,
-            }],
-        };
-        self.message_send("supplier.read", message).await
     }
 }

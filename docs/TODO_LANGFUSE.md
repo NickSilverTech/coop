@@ -4,9 +4,9 @@ Intent only. No SDK, env vars, or spans in Coop yet.
 
 ## Why
 
-Trace foreign-agent A2A calls through Coop next to Lindle/YCA Langfuse usage:
+Trace A2A calls through Coop:
 
-`AuthN → TrustScore → skill → Lindle MCP | Orleans`
+`AuthN → TrustScore → skill → AgentBackend`
 
 ## Instrument later
 
@@ -14,8 +14,8 @@ Trace foreign-agent A2A calls through Coop next to Lindle/YCA Langfuse usage:
 |------------------|--------|
 | `a2a.message_send` | gateway `/a2a` |
 | `trust.band` | `low` / `medium` / `high` |
-| `skill` | e.g. `negotiate`, `supplier.read` |
-| `backend.kind` | `lindle` (Orleans) or `lindle_mcp` |
+| `skill` | e.g. `task.execute`, `task.read` |
+| `backend.kind` | `agents_http` or `mcp` |
 | `agent_id` / `tenant_id` | from `Principal` — no secrets |
 | upstream latency / HTTP errors | MCP `tools/call` or `/agents/*` |
 

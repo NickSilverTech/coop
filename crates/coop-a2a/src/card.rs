@@ -31,9 +31,8 @@ impl AgentCard {
     pub fn gateway(url: impl Into<String>, skills: Vec<Skill>) -> Self {
         Self {
             name: "coop-gateway".into(),
-            description:
-                "A2A edge for foreign agents → Lindle (Orleans / MCP). Identity + trust score + RBAC."
-                    .into(),
+            description: "A2A auth hub — AuthN, trust, RBAC, route to AgentBackend adapters."
+                .into(),
             url: url.into(),
             version: "0.1.0".into(),
             skills,

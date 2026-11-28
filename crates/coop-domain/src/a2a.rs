@@ -1,4 +1,4 @@
-//! A2A domain types — tasks, messages, skill inputs.
+//! A2A domain types — tasks and messages (no product/domain skills).
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -48,6 +48,13 @@ impl Message {
             _ => None,
         })
     }
+
+    pub fn data_value(&self) -> Option<serde_json::Value> {
+        self.parts.iter().find_map(|p| match p {
+            Part::Data { data } => Some(data.clone()),
+            _ => None,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,23 +71,6 @@ pub struct Artifact {
     pub data: serde_json::Value,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NegotiateParams {
-    pub counterparty: String,
-    pub category: String,
-    pub ask: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub supplier_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SupplierLookupParams {
-    pub supplier_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub category: Option<String>,
-}
-
-/// Back-compat alias used by bins/server.
 pub fn completed_task(skill: &str, artifact: Artifact, echo: Message) -> Task {
     Task::completed(skill, artifact, echo)
 }

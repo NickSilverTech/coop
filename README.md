@@ -1,30 +1,14 @@
 # Coop — Identity + A2A
 
-**A2A phone line** so foreign agents can reach [Lindle](https://github.com/PiotrZak/Lindle) — Orleans Agents and/or Lindle MCP — with AuthN, identity **trust score**, and RBAC.
-
-Not a YCA chat wrapper; YCA construction tools stay on YCA.
-
-## Architecture
-
-![Coop DDD architecture](./docs/architecture.svg)
+A2A **auth hub**: agents authenticate here, then Coop routes to any registered `AgentBackend` (HTTP agents, MCP, peers, …).
 
 ```
-Foreign A2A agent
-        |
-        v
- coop-gateway  -- AuthN + TrustScore + AuthZ
-        |
-        +-- Lindle Orleans  POST /agents/*
-        +-- Lindle MCP      tools/call   (optional)
+Agent A ──┐
+Agent B ──┼──► coop-gateway ──► adapters (by skill)
+Agent N ──┘         │ AuthN + trust + RBAC
 ```
-
-**Repo:** https://github.com/PiotrZak/coop
 
 See [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md). Langfuse: [docs/TODO_LANGFUSE.md](docs/TODO_LANGFUSE.md) (TODO only).
-
-## Trust score
-
-Identity-based bands (`Low` / `Medium` / `High`) from role + credential strength, plus a per-scope floor. Source: [`crates/coop-domain/src/trust.rs`](crates/coop-domain/src/trust.rs).
 
 ## RBAC
 
@@ -34,14 +18,15 @@ Identity-based bands (`Low` / `Medium` / `High`) from role + credential strength
 
 Skill → scope: `*.read` / `*.consult` / `peer.message`→`tool:invoke` / else→`task:execute`.
 
-## Run locally
+Demo keys: `agent-a-demo-key` / `agent-b-demo-key` (Operator), `reader-demo-key` (Reader), `gateway-service-key` (Service).
+
+## Run
 
 ```bash
 export AGENTS_SERVICE_URL=http://127.0.0.1:8080
-export AGENTS_INTERNAL_SECRET=...          # Lindle Agents — never commit
-# optional MCP:
-# export LINDLE_MCP_URL=http://127.0.0.1:8000/mcp
-# export MCP_SERVER_SECRET=...
+export AGENTS_INTERNAL_SECRET=…   # never commit
+# optional: COOP_MCP_URL + MCP_SERVER_SECRET
+# optional: COOP_AGENTS_SKILLS=task.execute,task.read
 
 cargo run -p coop-a2a --bin coop-gateway
 cargo run -p coop-a2a --bin coop-demo
@@ -49,18 +34,14 @@ cargo run -p coop-a2a --bin coop-demo
 
 Agent Card: `GET http://127.0.0.1:7090/.well-known/agent.json`
 
-## Crates (DDD)
+## Crates
 
-| Layer | Crate | Role |
-|-------|-------|------|
-| Domain | `coop-domain` | RBAC + TrustScore + A2A types |
-| Application | `coop-application` | Orchestrator + Orleans/MCP backend config |
-| Infrastructure | `coop-identity` | Bearer AuthN |
-| Presentation | `coop-a2a` | Gateway + demo client |
-| Test | `coop-tests` | Cross-layer tests |
+| Crate | Role |
+|-------|------|
+| `coop-domain` | RBAC + TrustScore + A2A Task/Message |
+| `coop-application` | Backend registry config |
+| `coop-identity` | AuthN |
+| `coop-a2a` | Gateway + adapters + demo |
+| `coop-tests` | Tests |
 
-## CI / CD
-
-See [docs/DEPLOY.md](docs/DEPLOY.md).
-
-Apache-2.0.
+Apache-2.0

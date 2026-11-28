@@ -1,16 +1,14 @@
-//! Lindle MCP — concrete [`AgentBackend`] for [`AgentBackendKind::Mcp`].
+//! MCP adapter — opaque `tools/call` with skill as tool name.
 
 use crate::agent_backend::AgentBackend;
 use crate::http_base::HttpBackendBase;
 use crate::models::{
-    completed_task, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Part, SupplierLookupParams,
-    Task,
+    completed_task, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Part, Task,
 };
 use anyhow::{anyhow, bail, Context, Result};
 use coop_application::AgentBackendConfig;
 use serde_json::{json, Value};
 
-/// Lindle Backend MCP adapter (specializes generic Mcp kind).
 #[derive(Clone)]
 pub struct LindleMcpClient {
     base: HttpBackendBase,
@@ -23,34 +21,20 @@ impl LindleMcpClient {
         }
     }
 
-    async fn supplier_lookup(&self, message: &Message) -> Result<Task> {
-        let params: SupplierLookupParams = message.data_part().unwrap_or(SupplierLookupParams {
-            supplier_id: "unknown".into(),
-            category: None,
-        });
-
-        let args = json!({ "vendor_name": params.supplier_id });
-        let data = self
-            .tools_call("supplier-lookup", args)
-            .await
-            .context("MCP supplier-lookup")?;
-
+    async fn forward(&self, skill: &str, message: &Message) -> Result<Task> {
+        let args = message.data_value().unwrap_or_else(|| json!({}));
+        let data = self.tools_call(skill, args).await?;
         Ok(completed_task(
-            "supplier.read",
+            skill,
             Artifact {
-                name: "lindle_mcp_supplier_lookup".into(),
+                name: format!("mcp_{skill}"),
                 mime_type: "application/json".into(),
-                data: json!({
-                    "supplier_id": params.supplier_id,
-                    "category": params.category,
-                    "source": "lindle.mcp.supplier-lookup",
-                    "result": data,
-                }),
+                data,
             },
             Message {
                 role: "agent".into(),
                 parts: vec![Part::Text {
-                    text: format!("Supplier lookup via Lindle MCP for {}", params.supplier_id),
+                    text: format!("MCP tool `{skill}` completed"),
                 }],
             },
         ))
@@ -134,7 +118,6 @@ impl AgentBackend for LindleMcpClient {
             }
             tracing::info!(
                 id = %self.base.cfg.id,
-                kind = ?self.base.cfg.kind,
                 url = %self.base.cfg.base_url,
                 "Mcp backend connected"
             );
@@ -155,12 +138,7 @@ impl AgentBackend for LindleMcpClient {
                         role: "user".into(),
                         parts: vec![],
                     });
-
-            let task = match skill {
-                "supplier.read" => self.supplier_lookup(&message).await?,
-                other => bail!("MCP backend does not handle skill `{other}`"),
-            };
-
+            let task = self.forward(skill, &message).await?;
             Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
         })
     }
