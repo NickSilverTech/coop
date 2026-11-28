@@ -30,27 +30,24 @@ Identity-based bands (`Low` / `Medium` / `High`) from role + credential strength
 
 **Source of truth:** [`crates/coop-domain/src/rbac.rs`](crates/coop-domain/src/rbac.rs)
 
-Scopes are fine-grained `resource:verb` capabilities. They are **independent** — Admin does not imply Act.
+Scopes are independent `resource:verb` caps, assigned only to **skills that already exist**. Presets (`Read` / `Consult` / `Act` / `Admin`) are bundles — Admin does not imply Act. Every skill still returns an A2A [`Task`](crates/coop-domain/src/a2a.rs) envelope.
 
-**vs A2A `Task`:** every `message/send` returns a domain [`Task`](crates/coop-domain/src/a2a.rs) (protocol envelope). `task:*` scopes authorize workflow skills that produce those. Hub agent↔agent talk uses `message:send` (`peer.message`), not Admin scopes.
+| Live skill | Scope | Preset |
+|------------|-------|--------|
+| `supplier.read` | `task:read` | Read |
+| `investigate` | `agent:consult` | Consult |
+| `negotiate` | `task:execute` | Act |
+| `peer.message` | `message:send` | Act |
 
-`Read` / `Consult` / `Act` / `Admin` are **presets**. Roles:
+| Role | Presets | Can call |
+|------|---------|----------|
+| Reader | Read | `supplier.read` |
+| Contributor | Read + Consult | + `investigate` |
+| Operator | Read + Consult + Act | + `negotiate`, `peer.message` |
+| Admin | Admin (empty for now) | none of the live skills |
+| Service | all | everything |
 
-| Role | Presets | Can call `negotiate` / `peer.message`? |
-|------|---------|----------------------------------------|
-| Reader | Read | no |
-| Contributor | Read + Consult | no |
-| Operator | Read + Consult + Act | **yes** |
-| Admin | Admin only | **no** (registry / audit / approve) |
-| Service | all four | yes (hub machine) |
-
-| Skill | Required scope | What it is |
-|-------|----------------|------------|
-| `supplier.read` | `task:read` | data skill → A2A Task |
-| `negotiate` / `investigate` | `task:execute` | workflow skill → A2A Task |
-| `peer.message` | `message:send` | agent↔agent via hub |
-
-Unknown skills are denied. Demo keys: `nego-a` / `nego-b` = **Operator** (they communicate), `supplier-demo-key`=`Reader`, `gateway-service-key`=`Service`. Pure Admin alone cannot talk through the hub — give `Operator` (or both roles) to communicating agents.
+Unknown skills are denied. Demo: `nego-a` / `nego-b` = Operator, `supplier-demo-key` = Reader, `gateway-service-key` = Service.
 
 ## Run locally
 

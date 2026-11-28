@@ -42,26 +42,10 @@ pub enum IdentityProof {
 }
 
 impl Scope {
-    /// Minimum trust band for this capability.
     pub fn min_trust(self) -> TrustScore {
         match self {
-            Scope::AgentRead
-            | Scope::AgentDiscover
-            | Scope::TaskRead
-            | Scope::MessageRead
-            | Scope::Subscribe
-            | Scope::AuditRead => TrustScore::Low,
-            Scope::AgentConsult
-            | Scope::TaskPropose
-            | Scope::TaskCreate
-            | Scope::TaskExecute
-            | Scope::MessageSend
-            | Scope::ToolInvoke
-            | Scope::Delegate
-            | Scope::TaskApprove => TrustScore::Medium,
-            Scope::AgentRegister | Scope::AgentDelete | Scope::PolicyWrite | Scope::SecretsRead => {
-                TrustScore::High
-            }
+            Scope::TaskRead => TrustScore::Low,
+            Scope::AgentConsult | Scope::TaskExecute | Scope::MessageSend => TrustScore::Medium,
         }
     }
 }
@@ -77,7 +61,6 @@ impl Role {
 }
 
 impl Principal {
-    /// Trust from identity: strongest role floor + proof strength.
     pub fn trust_score(&self, proof: IdentityProof) -> TrustScore {
         let Some(from_role) = self.roles.iter().map(|r| r.trust_floor()).max() else {
             return TrustScore::Untrusted;
@@ -89,7 +72,6 @@ impl Principal {
         }
     }
 
-    /// RBAC scope check + trust floor for the skill.
     pub fn authorize_with_trust(
         &self,
         skill: &str,

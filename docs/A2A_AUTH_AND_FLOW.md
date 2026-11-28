@@ -5,8 +5,8 @@
 1. Agent Card advertises Bearer (and future OAuth2 / mTLS).
 2. Caller sends `Authorization: Bearer …`.
 3. `coop-identity` maps key → `Principal`.
-4. Domain: map skill → fine-grained `resource:verb` [`Scope`](../crates/coop-domain/src/rbac.rs) (default deny) + role preset grants **and** identity [`TrustScore`](../crates/coop-domain/src/trust.rs) floor. Admin preset does not include Act.
-5. Gateway dispatches to Lindle Orleans or MCP (adapters match skill strings themselves).
+4. Domain: map **live** skill → [`Scope`](../crates/coop-domain/src/rbac.rs) (`supplier.read`→`task:read`, `investigate`→`agent:consult`, `negotiate`→`task:execute`, `peer.message`→`message:send`; else deny) + role presets **and** [`TrustScore`](../crates/coop-domain/src/trust.rs) floor.
+5. Gateway dispatches to Lindle Orleans or MCP (adapters match those skill strings).
 
 ## Flow
 
