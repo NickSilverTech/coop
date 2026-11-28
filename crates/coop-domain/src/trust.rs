@@ -1,4 +1,4 @@
-//! Identity-based agent trust score.
+//! Identity-based trust score.
 
 use serde::{Deserialize, Serialize};
 
@@ -16,10 +16,10 @@ pub enum TrustScore {
 impl TrustScore {
     pub fn as_str(self) -> &'static str {
         match self {
-            TrustScore::Untrusted => "untrusted",
-            TrustScore::Low => "low",
-            TrustScore::Medium => "medium",
-            TrustScore::High => "high",
+            Self::Untrusted => "untrusted",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
         }
     }
 }
@@ -41,35 +41,32 @@ pub enum IdentityProof {
 impl Scope {
     pub fn min_trust(self) -> TrustScore {
         match self {
-            Scope::AgentRead | Scope::TaskRead | Scope::MessageRead | Scope::AuditRead => {
+            Self::AgentRead | Self::TaskRead | Self::MessageRead | Self::AuditRead => {
                 TrustScore::Low
             }
-            Scope::AgentConsult | Scope::TaskCreate | Scope::TaskExecute | Scope::ToolInvoke => {
+            Self::AgentConsult | Self::TaskCreate | Self::TaskExecute | Self::ToolInvoke => {
                 TrustScore::Medium
             }
-            Scope::AgentRegister | Scope::AgentDelete | Scope::PolicyWrite => TrustScore::High,
-        }
-    }
-}
-
-impl Role {
-    fn trust_floor(self) -> TrustScore {
-        match self {
-            Role::Reader => TrustScore::Low,
-            Role::Contributor | Role::Operator => TrustScore::Medium,
-            Role::Admin | Role::Service => TrustScore::High,
+            Self::AgentRegister | Self::AgentDelete | Self::PolicyWrite => TrustScore::High,
         }
     }
 }
 
 impl Principal {
     pub fn trust_score(&self, proof: IdentityProof) -> TrustScore {
-        let Some(from_role) = self.roles.iter().map(|r| r.trust_floor()).max() else {
-            return TrustScore::Untrusted;
-        };
+        let floor = self
+            .roles
+            .iter()
+            .map(|r| match r {
+                Role::Reader => TrustScore::Low,
+                Role::Contributor | Role::Operator => TrustScore::Medium,
+                Role::Admin | Role::Service => TrustScore::High,
+            })
+            .max()
+            .unwrap_or(TrustScore::Untrusted);
         match proof {
-            IdentityProof::SharedSecret => from_role,
-            IdentityProof::OAuth2 => from_role.max(TrustScore::Medium),
+            IdentityProof::SharedSecret => floor,
+            IdentityProof::OAuth2 => floor.max(TrustScore::Medium),
             IdentityProof::Mtls => TrustScore::High,
         }
     }
@@ -79,8 +76,7 @@ impl Principal {
         skill: &str,
         proof: IdentityProof,
     ) -> anyhow::Result<TrustScore> {
-        self.authorize(skill)?;
-        let scope = Scope::required_for_skill(skill)?;
+        let scope = self.authorize(skill)?;
         let trust = self.trust_score(proof);
         if trust < scope.min_trust() {
             anyhow::bail!(

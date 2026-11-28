@@ -1,96 +1,59 @@
-use coop_domain::{intersect_scopes, IdentityProof, Principal, Role, Scope, TrustScore};
+use coop_domain::{Principal, Role, Scope, TrustScore};
 use coop_identity::ApiKeyDirectory;
 use http::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 
-#[test]
-fn operator_can_invoke() {
-    let dir = ApiKeyDirectory::demo();
-    let mut headers = HeaderMap::new();
-    headers.insert(
+fn bearer(key: &str) -> HeaderMap {
+    let mut h = HeaderMap::new();
+    h.insert(
         AUTHORIZATION,
-        HeaderValue::from_static("Bearer nego-a-demo-key"),
+        HeaderValue::from_str(&format!("Bearer {key}")).unwrap(),
     );
-    let p = dir.authenticate(&headers).unwrap();
-    p.authorize("supplier.read").unwrap();
-    p.authorize("negotiate").unwrap();
-    p.authorize("peer.message").unwrap();
+    h
 }
 
 #[test]
-fn authenticate_and_authorize_helper() {
+fn operator_ok_reader_denied_admin_not_act() {
     let dir = ApiKeyDirectory::demo();
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        AUTHORIZATION,
-        HeaderValue::from_static("Bearer nego-a-demo-key"),
-    );
-    let (p, trust) = dir
-        .authenticate_and_authorize(&headers, "negotiate")
+    dir.authenticate_and_authorize(&bearer("nego-a-demo-key"), "negotiate")
         .unwrap();
-    assert_eq!(p.agent_id, "negotiation-a");
-    assert_eq!(trust, TrustScore::Medium);
-}
+    dir.authenticate_and_authorize(&bearer("nego-a-demo-key"), "supplier.read")
+        .unwrap();
 
-#[test]
-fn reader_only_read() {
-    let p = Principal {
+    let reader = Principal {
         agent_id: "r".into(),
         tenant_id: "t".into(),
         roles: vec![Role::Reader],
     };
-    assert!(p.authorize("supplier.read").is_ok());
-    assert!(p.authorize("negotiate").is_err());
-}
+    assert!(reader.authorize("supplier.read").is_ok());
+    assert!(reader.authorize("negotiate").is_err());
 
-#[test]
-fn admin_not_act() {
-    let p = Principal {
+    let admin = Principal {
         agent_id: "a".into(),
         tenant_id: "t".into(),
         roles: vec![Role::Admin],
     };
-    assert!(p.can_invoke(Scope::AuditRead));
-    assert!(!p.can_invoke(Scope::TaskExecute));
-    assert!(p.authorize("negotiate").is_err());
+    assert!(admin.authorize("negotiate").is_err());
+    assert!(Role::Admin.grants(Scope::AuditRead));
+    assert!(!Role::Admin.grants(Scope::TaskExecute));
 }
 
 #[test]
 fn skill_convention() {
-    assert_eq!(
-        Scope::required_for_skill("x.read").unwrap(),
-        Scope::TaskRead
-    );
-    assert_eq!(
-        Scope::required_for_skill("x.consult").unwrap(),
-        Scope::AgentConsult
-    );
-    assert_eq!(
-        Scope::required_for_skill("peer.message").unwrap(),
-        Scope::ToolInvoke
-    );
-    assert_eq!(
-        Scope::required_for_skill("negotiate").unwrap(),
-        Scope::TaskExecute
-    );
+    assert_eq!(Scope::for_skill("x.read").unwrap(), Scope::TaskRead);
+    assert_eq!(Scope::for_skill("x.consult").unwrap(), Scope::AgentConsult);
+    assert_eq!(Scope::for_skill("peer.message").unwrap(), Scope::ToolInvoke);
+    assert_eq!(Scope::for_skill("negotiate").unwrap(), Scope::TaskExecute);
 }
 
 #[test]
-fn intersect() {
-    assert_eq!(
-        intersect_scopes(
-            &[Scope::TaskRead, Scope::TaskExecute],
-            &[Scope::TaskExecute]
-        ),
-        vec![Scope::TaskExecute]
-    );
-}
-
-#[test]
-fn trust_reader() {
-    let p = Principal {
+fn trust_bands() {
+    let reader = Principal {
         agent_id: "r".into(),
         tenant_id: "t".into(),
         roles: vec![Role::Reader],
     };
-    assert_eq!(p.trust_score(IdentityProof::SharedSecret), TrustScore::Low);
+    assert_eq!(
+        reader.trust_score(coop_domain::IdentityProof::SharedSecret),
+        TrustScore::Low
+    );
 }

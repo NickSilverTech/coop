@@ -58,7 +58,7 @@ fn push_skills(skills: &mut Vec<Skill>, cfg: &AgentBackendConfig) {
             id: skill_id.clone(),
             name: skill_id.clone(),
             description: format!("via backend `{}` ({:?})", cfg.id, cfg.kind),
-            scopes: Scope::required_for_skill(skill_id).into_iter().collect(),
+            scopes: Scope::for_skill(skill_id).into_iter().collect(),
         });
     }
 }

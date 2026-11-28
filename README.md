@@ -28,19 +28,11 @@ Identity-based bands (`Low` / `Medium` / `High`) from role + credential strength
 
 ## RBAC
 
-**Source:** [`crates/coop-domain/src/rbac.rs`](crates/coop-domain/src/rbac.rs)
+[`rbac.rs`](crates/coop-domain/src/rbac.rs) — `resource:verb` scopes; roles are preset bundles (**Admin ≠ Act**):
 
-Fine-grained `resource:verb` scopes; four **presets** on roles (not a ladder — Admin ≠ Act):
+`Reader`→Read · `Contributor`→Read+Consult · `Operator`→+Act · `Admin`→Admin · `Service`→all
 
-| Preset | Scopes |
-|--------|--------|
-| Read | `agent:read`, `task:read`, `message:read` |
-| Consult | `agent:consult` |
-| Act | `task:create`, `task:execute`, `tool:invoke` |
-| Admin | `agent:register`, `agent:delete`, `policy:write`, `audit:read` |
-
-Roles: Reader=Read, Contributor=Read+Consult, Operator=+Act, Admin=Admin only, Service=all.  
-Skill → scope: `*.read`→`task:read`, `*.consult`→`agent:consult`, `peer.message`→`tool:invoke`, else→`task:execute`.
+Skill → scope: `*.read` / `*.consult` / `peer.message`→`tool:invoke` / else→`task:execute`.
 
 ## Run locally
 

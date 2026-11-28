@@ -1,12 +1,8 @@
-//! Hub AuthZ: fine-grained scopes, four presets on roles (not a ladder).
-//!
-//! Admin does **not** imply Act. Skill ids stay free-form on adapters;
-//! the hub classifies them into a [`Scope`].
+//! Hub AuthZ: `resource:verb` scopes; roles are preset bundles (Admin ≠ Act).
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
-/// `resource:verb` capabilities (independent — none implies another).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Scope {
     #[serde(rename = "agent:read")]
@@ -33,37 +29,47 @@ pub enum Scope {
     AuditRead,
 }
 
+const READ: &[Scope] = &[Scope::AgentRead, Scope::TaskRead, Scope::MessageRead];
+const CONSULT: &[Scope] = &[Scope::AgentConsult];
+const ACT: &[Scope] = &[Scope::TaskCreate, Scope::TaskExecute, Scope::ToolInvoke];
+const ADMIN: &[Scope] = &[
+    Scope::AgentRegister,
+    Scope::AgentDelete,
+    Scope::PolicyWrite,
+    Scope::AuditRead,
+];
+
 impl Scope {
     pub fn as_str(self) -> &'static str {
         match self {
-            Scope::AgentRead => "agent:read",
-            Scope::TaskRead => "task:read",
-            Scope::MessageRead => "message:read",
-            Scope::AgentConsult => "agent:consult",
-            Scope::TaskCreate => "task:create",
-            Scope::TaskExecute => "task:execute",
-            Scope::ToolInvoke => "tool:invoke",
-            Scope::AgentRegister => "agent:register",
-            Scope::AgentDelete => "agent:delete",
-            Scope::PolicyWrite => "policy:write",
-            Scope::AuditRead => "audit:read",
+            Self::AgentRead => "agent:read",
+            Self::TaskRead => "task:read",
+            Self::MessageRead => "message:read",
+            Self::AgentConsult => "agent:consult",
+            Self::TaskCreate => "task:create",
+            Self::TaskExecute => "task:execute",
+            Self::ToolInvoke => "tool:invoke",
+            Self::AgentRegister => "agent:register",
+            Self::AgentDelete => "agent:delete",
+            Self::PolicyWrite => "policy:write",
+            Self::AuditRead => "audit:read",
         }
     }
 
-    /// Free-form skill → scope (hub convention, not a Lindle whitelist).
-    pub fn required_for_skill(skill: &str) -> Result<Self> {
+    /// `*.read` → task:read, `*.consult` → agent:consult, `peer.message` → tool:invoke, else task:execute.
+    pub fn for_skill(skill: &str) -> Result<Self> {
         let s = skill.trim();
         if s.is_empty() {
             bail!("missing skill");
         }
         Ok(if s.ends_with(".read") {
-            Scope::TaskRead
+            Self::TaskRead
         } else if s.ends_with(".consult") {
-            Scope::AgentConsult
+            Self::AgentConsult
         } else if s == "peer.message" {
-            Scope::ToolInvoke
+            Self::ToolInvoke
         } else {
-            Scope::TaskExecute
+            Self::TaskExecute
         })
     }
 }
@@ -74,12 +80,6 @@ impl std::fmt::Display for Scope {
     }
 }
 
-/// Preset roles = bundles of scopes. Admin ≠ Act.
-///
-/// Read = agent:read, task:read, message:read  
-/// Consult = agent:consult  
-/// Act = task:create, task:execute, tool:invoke  
-/// Admin = agent:register, agent:delete, policy:write, audit:read
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
@@ -91,53 +91,22 @@ pub enum Role {
 }
 
 impl Role {
-    pub fn scopes(self) -> &'static [Scope] {
+    pub fn grants(self, scope: Scope) -> bool {
         match self {
-            Role::Reader => &[Scope::AgentRead, Scope::TaskRead, Scope::MessageRead],
-            Role::Contributor => &[
-                Scope::AgentRead,
-                Scope::TaskRead,
-                Scope::MessageRead,
-                Scope::AgentConsult,
-            ],
-            Role::Operator => &[
-                Scope::AgentRead,
-                Scope::TaskRead,
-                Scope::MessageRead,
-                Scope::AgentConsult,
-                Scope::TaskCreate,
-                Scope::TaskExecute,
-                Scope::ToolInvoke,
-            ],
-            Role::Admin => &[
-                Scope::AgentRegister,
-                Scope::AgentDelete,
-                Scope::PolicyWrite,
-                Scope::AuditRead,
-            ],
-            Role::Service => &[
-                Scope::AgentRead,
-                Scope::TaskRead,
-                Scope::MessageRead,
-                Scope::AgentConsult,
-                Scope::TaskCreate,
-                Scope::TaskExecute,
-                Scope::ToolInvoke,
-                Scope::AgentRegister,
-                Scope::AgentDelete,
-                Scope::PolicyWrite,
-                Scope::AuditRead,
-            ],
+            Self::Reader => READ.contains(&scope),
+            Self::Contributor => READ.contains(&scope) || CONSULT.contains(&scope),
+            Self::Operator => {
+                READ.contains(&scope) || CONSULT.contains(&scope) || ACT.contains(&scope)
+            }
+            Self::Admin => ADMIN.contains(&scope),
+            Self::Service => {
+                READ.contains(&scope)
+                    || CONSULT.contains(&scope)
+                    || ACT.contains(&scope)
+                    || ADMIN.contains(&scope)
+            }
         }
     }
-
-    pub fn grants(self, scope: Scope) -> bool {
-        self.scopes().contains(&scope)
-    }
-}
-
-pub fn intersect_scopes(a: &[Scope], b: &[Scope]) -> Vec<Scope> {
-    a.iter().copied().filter(|s| b.contains(s)).collect()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -148,14 +117,10 @@ pub struct Principal {
 }
 
 impl Principal {
-    pub fn can_invoke(&self, scope: Scope) -> bool {
-        self.roles.iter().any(|r| r.grants(scope))
-    }
-
-    pub fn authorize(&self, skill: &str) -> Result<()> {
-        let scope = Scope::required_for_skill(skill)?;
-        if self.can_invoke(scope) {
-            Ok(())
+    pub fn authorize(&self, skill: &str) -> Result<Scope> {
+        let scope = Scope::for_skill(skill)?;
+        if self.roles.iter().any(|r| r.grants(scope)) {
+            Ok(scope)
         } else {
             bail!(
                 "principal {} (roles {:?}) lacks `{scope}` for skill `{skill}`",
