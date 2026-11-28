@@ -1,28 +1,28 @@
-//! Fine-grained RBAC — independent scopes; four names are **presets**, not a ladder.
+//! Fine-grained RBAC for the **A2A hub** (`coop-a2a`), not Lindle product skills.
 //!
-//! Wired only to skills that exist today on the gateway adapters:
-//! `supplier.read`, `investigate`, `negotiate` (and `peer.message` when peers are registered).
+//! Gateway path: `message/send` → skill string → any [`AgentBackend`](coop-a2a).
+//! Skill ids stay free-form on adapters; AuthZ only classifies them into scopes.
 //!
-//! - [`Scope`] — `resource:verb` capability
+//! - [`Scope`] — `resource:verb` (independent; Admin ≠ Act)
 //! - [`ScopePreset`] — Read / Consult / Act / Admin bundles
-//! - [`Role`] — preset role → union of scopes (**Admin does not include Act**)
+//! - [`Role`] — presets; Admin alone cannot invoke skills
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
-/// Capabilities used by live Coop skills. Independent — Admin ≠ Act.
+/// Hub capabilities. Adapters (Lindle or otherwise) keep their own skill strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Scope {
-    /// `supplier.read` — read data, returns an A2A [`crate::a2a::Task`].
+    /// Skill that reads data / returns a Task artifact (`*.read`).
     #[serde(rename = "task:read")]
     TaskRead,
-    /// `investigate` — ask / enrich (advisory).
+    /// Advisory skill (`*.consult`).
     #[serde(rename = "agent:consult")]
     AgentConsult,
-    /// `negotiate` — run a workflow skill, returns an A2A [`crate::a2a::Task`].
+    /// Invoke a skill via hub `message/send` (default for unknown skill ids).
     #[serde(rename = "task:execute")]
     TaskExecute,
-    /// `peer.message` — hub agent↔agent messaging.
+    /// Agent↔agent messaging (`peer.message`).
     #[serde(rename = "message:send")]
     MessageSend,
 }
@@ -37,14 +37,25 @@ impl Scope {
         }
     }
 
-    /// Required scope for a **known** skill. Unknown → deny.
+    /// Classify a free-form skill id for hub AuthZ (no Lindle name list).
+    ///
+    /// - `peer.message` → `message:send`
+    /// - `*.read` → `task:read`
+    /// - `*.consult` → `agent:consult`
+    /// - anything else → `task:execute` (generic adapter skill)
     pub fn required_for_skill(skill: &str) -> Result<Self> {
-        Ok(match skill.trim() {
-            "supplier.read" => Scope::TaskRead,
-            "investigate" => Scope::AgentConsult,
-            "negotiate" => Scope::TaskExecute,
-            "peer.message" => Scope::MessageSend,
-            other => bail!("unknown skill `{other}`"),
+        let s = skill.trim();
+        if s.is_empty() {
+            bail!("missing skill");
+        }
+        Ok(if s == "peer.message" {
+            Scope::MessageSend
+        } else if s.ends_with(".read") {
+            Scope::TaskRead
+        } else if s.ends_with(".consult") {
+            Scope::AgentConsult
+        } else {
+            Scope::TaskExecute
         })
     }
 }
@@ -71,21 +82,13 @@ impl ScopePreset {
             ScopePreset::Read => &[Scope::TaskRead],
             ScopePreset::Consult => &[Scope::AgentConsult],
             ScopePreset::Act => &[Scope::TaskExecute, Scope::MessageSend],
-            // No admin-only skills on the gateway yet (register / policy / audit).
+            // Hub registry / policy skills not wired yet.
             ScopePreset::Admin => &[],
         }
     }
 }
 
-/// Roles → presets. Admin alone cannot call live communication skills.
-///
-/// | Role | Presets | Live skills |
-/// |------|---------|-------------|
-/// | Reader | Read | `supplier.read` |
-/// | Contributor | Read + Consult | + `investigate` |
-/// | Operator | Read + Consult + Act | + `negotiate`, `peer.message` |
-/// | Admin | Admin | (none wired yet) |
-/// | Service | all | everything |
+/// Roles → presets. Communicating agents need Act (Operator), not Admin alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
@@ -123,7 +126,6 @@ impl Role {
     }
 }
 
-/// Intersection of two scope sets (delegation attenuation).
 pub fn intersect_scopes(a: &[Scope], b: &[Scope]) -> Vec<Scope> {
     a.iter().copied().filter(|s| b.contains(s)).collect()
 }

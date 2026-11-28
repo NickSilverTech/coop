@@ -21,11 +21,12 @@ Listen: `127.0.0.1:7090` (`--addr` to override).
 
 ## Skill map
 
-| A2A skill | Scope | Backend | Min trust |
-|-----------|-------|---------|-----------|
-| `supplier.read` | `task:read` | **MCP** `supplier-lookup` (if MCP up), else Orleans | Low |
-| `investigate` | `agent:consult` | Orleans `POST /agents/investigate` | Medium |
-| `negotiate` | `task:execute` | Orleans `POST /agents/negotiate` | Medium |
+| A2A skill (adapter-local) | Hub scope (convention) | Example backend |
+|---------------------------|------------------------|-----------------|
+| `*.read` e.g. `supplier.read` | `task:read` | Lindle MCP / Orleans |
+| `*.consult` | `agent:consult` | any AgentBackend |
+| other e.g. `negotiate` | `task:execute` | Lindle Orleans |
+| `peer.message` | `message:send` | A2A peer adapter |
 
 ## Trust score
 

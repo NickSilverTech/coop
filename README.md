@@ -30,24 +30,16 @@ Identity-based bands (`Low` / `Medium` / `High`) from role + credential strength
 
 **Source of truth:** [`crates/coop-domain/src/rbac.rs`](crates/coop-domain/src/rbac.rs)
 
-Scopes are independent `resource:verb` caps, assigned only to **skills that already exist**. Presets (`Read` / `Consult` / `Act` / `Admin`) are bundles — Admin does not imply Act. Every skill still returns an A2A [`Task`](crates/coop-domain/src/a2a.rs) envelope.
+Hub AuthZ (`coop-a2a` `message/send`) uses generic scopes. Skill strings stay on **adapters** (Lindle or any `AgentBackend`); the hub only classifies them:
 
-| Live skill | Scope | Preset |
-|------------|-------|--------|
-| `supplier.read` | `task:read` | Read |
-| `investigate` | `agent:consult` | Consult |
-| `negotiate` | `task:execute` | Act |
+| Skill pattern | Scope | Preset |
+|---------------|-------|--------|
+| `*.read` | `task:read` | Read |
+| `*.consult` | `agent:consult` | Consult |
 | `peer.message` | `message:send` | Act |
+| any other skill id | `task:execute` | Act |
 
-| Role | Presets | Can call |
-|------|---------|----------|
-| Reader | Read | `supplier.read` |
-| Contributor | Read + Consult | + `investigate` |
-| Operator | Read + Consult + Act | + `negotiate`, `peer.message` |
-| Admin | Admin (empty for now) | none of the live skills |
-| Service | all | everything |
-
-Unknown skills are denied. Demo: `nego-a` / `nego-b` = Operator, `supplier-demo-key` = Reader, `gateway-service-key` = Service.
+Roles: Reader → Read; Contributor → Read+Consult; Operator → +Act (can talk to any backend); Admin → empty (no invoke); Service → all. Demo: `nego-a` / `nego-b` = Operator, `supplier-demo-key` = Reader.
 
 ## Run locally
 

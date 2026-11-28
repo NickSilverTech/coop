@@ -5,8 +5,8 @@
 1. Agent Card advertises Bearer (and future OAuth2 / mTLS).
 2. Caller sends `Authorization: Bearer …`.
 3. `coop-identity` maps key → `Principal`.
-4. Domain: map **live** skill → [`Scope`](../crates/coop-domain/src/rbac.rs) (`supplier.read`→`task:read`, `investigate`→`agent:consult`, `negotiate`→`task:execute`, `peer.message`→`message:send`; else deny) + role presets **and** [`TrustScore`](../crates/coop-domain/src/trust.rs) floor.
-5. Gateway dispatches to Lindle Orleans or MCP (adapters match those skill strings).
+4. Domain: classify free-form skill → hub [`Scope`](../crates/coop-domain/src/rbac.rs) by convention (`*.read` / `*.consult` / `peer.message` / else `task:execute`) + role presets **and** [`TrustScore`](../crates/coop-domain/src/trust.rs). Not a Lindle skill whitelist.
+5. Gateway dispatches to any registered `AgentBackend` that advertises that skill (Lindle or otherwise).
 
 ## Flow
 
