@@ -28,18 +28,19 @@ Identity-based bands (`Low` / `Medium` / `High`) from role + credential strength
 
 ## RBAC
 
-**Source of truth:** [`crates/coop-domain/src/rbac.rs`](crates/coop-domain/src/rbac.rs)
+**Source:** [`crates/coop-domain/src/rbac.rs`](crates/coop-domain/src/rbac.rs)
 
-Hub AuthZ (`coop-a2a` `message/send`) uses generic scopes. Skill strings stay on **adapters** (Lindle or any `AgentBackend`); the hub only classifies them:
+Fine-grained `resource:verb` scopes; four **presets** on roles (not a ladder — Admin ≠ Act):
 
-| Skill pattern | Scope | Preset |
-|---------------|-------|--------|
-| `*.read` | `task:read` | Read |
-| `*.consult` | `agent:consult` | Consult |
-| `peer.message` | `message:send` | Act |
-| any other skill id | `task:execute` | Act |
+| Preset | Scopes |
+|--------|--------|
+| Read | `agent:read`, `task:read`, `message:read` |
+| Consult | `agent:consult` |
+| Act | `task:create`, `task:execute`, `tool:invoke` |
+| Admin | `agent:register`, `agent:delete`, `policy:write`, `audit:read` |
 
-Roles: Reader → Read; Contributor → Read+Consult; Operator → +Act (can talk to any backend); Admin → empty (no invoke); Service → all. Demo: `nego-a` / `nego-b` = Operator, `supplier-demo-key` = Reader.
+Roles: Reader=Read, Contributor=Read+Consult, Operator=+Act, Admin=Admin only, Service=all.  
+Skill → scope: `*.read`→`task:read`, `*.consult`→`agent:consult`, `peer.message`→`tool:invoke`, else→`task:execute`.
 
 ## Run locally
 

@@ -1,10 +1,9 @@
-//! Identity-based agent trust score (no behavioral reputation).
+//! Identity-based agent trust score.
 
 use serde::{Deserialize, Serialize};
 
 use crate::rbac::{Principal, Role, Scope};
 
-/// Discrete trust band derived from caller identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TrustScore {
@@ -31,11 +30,9 @@ impl std::fmt::Display for TrustScore {
     }
 }
 
-/// How the caller proved identity (strength ladder).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IdentityProof {
-    /// Shared API key / demo Bearer (weakest).
     SharedSecret,
     OAuth2,
     Mtls,
@@ -44,8 +41,13 @@ pub enum IdentityProof {
 impl Scope {
     pub fn min_trust(self) -> TrustScore {
         match self {
-            Scope::TaskRead => TrustScore::Low,
-            Scope::AgentConsult | Scope::TaskExecute | Scope::MessageSend => TrustScore::Medium,
+            Scope::AgentRead | Scope::TaskRead | Scope::MessageRead | Scope::AuditRead => {
+                TrustScore::Low
+            }
+            Scope::AgentConsult | Scope::TaskCreate | Scope::TaskExecute | Scope::ToolInvoke => {
+                TrustScore::Medium
+            }
+            Scope::AgentRegister | Scope::AgentDelete | Scope::PolicyWrite => TrustScore::High,
         }
     }
 }
@@ -82,7 +84,7 @@ impl Principal {
         let trust = self.trust_score(proof);
         if trust < scope.min_trust() {
             anyhow::bail!(
-                "principal {} trust {trust} below {:?} required for skill `{skill}` ({scope})",
+                "principal {} trust {trust} below {:?} for `{skill}`",
                 self.agent_id,
                 scope.min_trust()
             );

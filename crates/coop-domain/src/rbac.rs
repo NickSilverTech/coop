@@ -1,59 +1,67 @@
-//! Fine-grained RBAC for the **A2A hub** (`coop-a2a`), not Lindle product skills.
+//! Hub AuthZ: fine-grained scopes, four presets on roles (not a ladder).
 //!
-//! Gateway path: `message/send` → skill string → any [`AgentBackend`](coop-a2a).
-//! Skill ids stay free-form on adapters; AuthZ only classifies them into scopes.
-//!
-//! - [`Scope`] — `resource:verb` (independent; Admin ≠ Act)
-//! - [`ScopePreset`] — Read / Consult / Act / Admin bundles
-//! - [`Role`] — presets; Admin alone cannot invoke skills
+//! Admin does **not** imply Act. Skill ids stay free-form on adapters;
+//! the hub classifies them into a [`Scope`].
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
-/// Hub capabilities. Adapters (Lindle or otherwise) keep their own skill strings.
+/// `resource:verb` capabilities (independent — none implies another).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Scope {
-    /// Skill that reads data / returns a Task artifact (`*.read`).
+    #[serde(rename = "agent:read")]
+    AgentRead,
     #[serde(rename = "task:read")]
     TaskRead,
-    /// Advisory skill (`*.consult`).
+    #[serde(rename = "message:read")]
+    MessageRead,
     #[serde(rename = "agent:consult")]
     AgentConsult,
-    /// Invoke a skill via hub `message/send` (default for unknown skill ids).
+    #[serde(rename = "task:create")]
+    TaskCreate,
     #[serde(rename = "task:execute")]
     TaskExecute,
-    /// Agent↔agent messaging (`peer.message`).
-    #[serde(rename = "message:send")]
-    MessageSend,
+    #[serde(rename = "tool:invoke")]
+    ToolInvoke,
+    #[serde(rename = "agent:register")]
+    AgentRegister,
+    #[serde(rename = "agent:delete")]
+    AgentDelete,
+    #[serde(rename = "policy:write")]
+    PolicyWrite,
+    #[serde(rename = "audit:read")]
+    AuditRead,
 }
 
 impl Scope {
     pub fn as_str(self) -> &'static str {
         match self {
+            Scope::AgentRead => "agent:read",
             Scope::TaskRead => "task:read",
+            Scope::MessageRead => "message:read",
             Scope::AgentConsult => "agent:consult",
+            Scope::TaskCreate => "task:create",
             Scope::TaskExecute => "task:execute",
-            Scope::MessageSend => "message:send",
+            Scope::ToolInvoke => "tool:invoke",
+            Scope::AgentRegister => "agent:register",
+            Scope::AgentDelete => "agent:delete",
+            Scope::PolicyWrite => "policy:write",
+            Scope::AuditRead => "audit:read",
         }
     }
 
-    /// Classify a free-form skill id for hub AuthZ (no Lindle name list).
-    ///
-    /// - `peer.message` → `message:send`
-    /// - `*.read` → `task:read`
-    /// - `*.consult` → `agent:consult`
-    /// - anything else → `task:execute` (generic adapter skill)
+    /// Free-form skill → scope (hub convention, not a Lindle whitelist).
     pub fn required_for_skill(skill: &str) -> Result<Self> {
         let s = skill.trim();
         if s.is_empty() {
             bail!("missing skill");
         }
-        Ok(if s == "peer.message" {
-            Scope::MessageSend
-        } else if s.ends_with(".read") {
+        Ok(if s.ends_with(".read") {
             Scope::TaskRead
         } else if s.ends_with(".consult") {
             Scope::AgentConsult
+        } else if s == "peer.message" {
+            Scope::ToolInvoke
         } else {
             Scope::TaskExecute
         })
@@ -66,29 +74,12 @@ impl std::fmt::Display for Scope {
     }
 }
 
-/// Named bundles. **Not** a privilege ladder — Admin ⊄ Act.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ScopePreset {
-    Read,
-    Consult,
-    Act,
-    Admin,
-}
-
-impl ScopePreset {
-    pub fn scopes(self) -> &'static [Scope] {
-        match self {
-            ScopePreset::Read => &[Scope::TaskRead],
-            ScopePreset::Consult => &[Scope::AgentConsult],
-            ScopePreset::Act => &[Scope::TaskExecute, Scope::MessageSend],
-            // Hub registry / policy skills not wired yet.
-            ScopePreset::Admin => &[],
-        }
-    }
-}
-
-/// Roles → presets. Communicating agents need Act (Operator), not Admin alone.
+/// Preset roles = bundles of scopes. Admin ≠ Act.
+///
+/// Read = agent:read, task:read, message:read  
+/// Consult = agent:consult  
+/// Act = task:create, task:execute, tool:invoke  
+/// Admin = agent:register, agent:delete, policy:write, audit:read
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
@@ -100,29 +91,48 @@ pub enum Role {
 }
 
 impl Role {
-    pub fn presets(self) -> &'static [ScopePreset] {
+    pub fn scopes(self) -> &'static [Scope] {
         match self {
-            Role::Reader => &[ScopePreset::Read],
-            Role::Contributor => &[ScopePreset::Read, ScopePreset::Consult],
-            Role::Operator => &[ScopePreset::Read, ScopePreset::Consult, ScopePreset::Act],
-            Role::Admin => &[ScopePreset::Admin],
+            Role::Reader => &[Scope::AgentRead, Scope::TaskRead, Scope::MessageRead],
+            Role::Contributor => &[
+                Scope::AgentRead,
+                Scope::TaskRead,
+                Scope::MessageRead,
+                Scope::AgentConsult,
+            ],
+            Role::Operator => &[
+                Scope::AgentRead,
+                Scope::TaskRead,
+                Scope::MessageRead,
+                Scope::AgentConsult,
+                Scope::TaskCreate,
+                Scope::TaskExecute,
+                Scope::ToolInvoke,
+            ],
+            Role::Admin => &[
+                Scope::AgentRegister,
+                Scope::AgentDelete,
+                Scope::PolicyWrite,
+                Scope::AuditRead,
+            ],
             Role::Service => &[
-                ScopePreset::Read,
-                ScopePreset::Consult,
-                ScopePreset::Act,
-                ScopePreset::Admin,
+                Scope::AgentRead,
+                Scope::TaskRead,
+                Scope::MessageRead,
+                Scope::AgentConsult,
+                Scope::TaskCreate,
+                Scope::TaskExecute,
+                Scope::ToolInvoke,
+                Scope::AgentRegister,
+                Scope::AgentDelete,
+                Scope::PolicyWrite,
+                Scope::AuditRead,
             ],
         }
     }
 
-    pub fn scopes(self) -> impl Iterator<Item = Scope> {
-        self.presets()
-            .iter()
-            .flat_map(|p| p.scopes().iter().copied())
-    }
-
     pub fn grants(self, scope: Scope) -> bool {
-        self.scopes().any(|s| s == scope)
+        self.scopes().contains(&scope)
     }
 }
 
@@ -138,18 +148,6 @@ pub struct Principal {
 }
 
 impl Principal {
-    pub fn scopes(&self) -> Vec<Scope> {
-        let mut out = Vec::new();
-        for role in &self.roles {
-            for s in role.scopes() {
-                if !out.contains(&s) {
-                    out.push(s);
-                }
-            }
-        }
-        out
-    }
-
     pub fn can_invoke(&self, scope: Scope) -> bool {
         self.roles.iter().any(|r| r.grants(scope))
     }
@@ -160,7 +158,7 @@ impl Principal {
             Ok(())
         } else {
             bail!(
-                "principal {} (roles {:?}) lacks scope `{scope}` for skill `{skill}`",
+                "principal {} (roles {:?}) lacks `{scope}` for skill `{skill}`",
                 self.agent_id,
                 self.roles
             )
