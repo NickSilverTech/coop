@@ -6,7 +6,7 @@ use http::header::{HeaderMap, AUTHORIZATION};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-pub use coop_domain::{IdentityProof, Principal, RbacLevel, Role, Scope, TrustScore};
+pub use coop_domain::{IdentityProof, Principal, Role, Scope, ScopePreset, TrustScore};
 
 /// Schemes advertised on Agent Cards (OpenAPI-aligned).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

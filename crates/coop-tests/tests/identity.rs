@@ -1,6 +1,8 @@
 //! Identity AuthN + domain RBAC AuthZ + trust score.
 
-use coop_domain::{IdentityProof, Principal, RbacLevel, Role, Scope, TrustScore};
+use coop_domain::{
+    intersect_scopes, IdentityProof, Principal, Role, Scope, ScopePreset, TrustScore,
+};
 use coop_identity::ApiKeyDirectory;
 use http::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 
@@ -65,51 +67,89 @@ fn trust_score_from_identity() {
 }
 
 #[test]
-fn reader_cannot_negotiate() {
+fn reader_cannot_act() {
     let p = Principal {
         agent_id: "low".into(),
         tenant_id: "t".into(),
         roles: vec![Role::Reader],
     };
-    assert!(!p.can_invoke(Scope::Act));
-    assert!(p.can_invoke(Scope::Read));
+    assert!(!p.can_invoke(Scope::TaskExecute));
+    assert!(p.can_invoke(Scope::TaskRead));
     assert!(p.authorize("negotiate").is_err());
     assert!(p.authorize("supplier.read").is_ok());
 }
 
 #[test]
-fn admin_can_negotiate() {
-    let p = Principal {
+fn operator_can_act_admin_cannot() {
+    let op = Principal {
+        agent_id: "op".into(),
+        tenant_id: "t".into(),
+        roles: vec![Role::Operator],
+    };
+    assert!(op.can_invoke(Scope::TaskExecute));
+    op.authorize("negotiate").unwrap();
+
+    let admin = Principal {
         agent_id: "hi".into(),
         tenant_id: "t".into(),
         roles: vec![Role::Admin],
     };
-    assert!(p.can_invoke(Scope::Act));
-    assert_eq!(p.level_for(Scope::Act), Some(RbacLevel::Admin));
-    p.authorize("negotiate").unwrap();
+    // Admin preset ≠ Act — managing agents is not executing skills.
+    assert!(!admin.can_invoke(Scope::TaskExecute));
+    assert!(admin.authorize("negotiate").is_err());
+    assert!(admin.can_invoke(Scope::AuditRead));
+    assert!(admin.can_invoke(Scope::AgentRegister));
+    admin.authorize("audit.read").unwrap();
 }
 
 #[test]
-fn role_levels_are_generic() {
-    assert_eq!(Role::Reader.max_level(), RbacLevel::Read);
-    assert_eq!(Role::Contributor.max_level(), RbacLevel::Consult);
-    assert_eq!(Role::Operator.max_level(), RbacLevel::Act);
-    assert_eq!(Role::Admin.max_level(), RbacLevel::Admin);
-    assert_eq!(Role::Service.max_level(), RbacLevel::Admin);
+fn role_presets_are_independent() {
+    assert!(ScopePreset::Admin.scopes().contains(&Scope::AuditRead));
+    assert!(!ScopePreset::Admin.scopes().contains(&Scope::TaskExecute));
+    assert!(Role::Operator.grants(Scope::TaskExecute));
+    assert!(!Role::Admin.grants(Scope::TaskExecute));
+    assert!(Role::Service.grants(Scope::TaskExecute));
+    assert!(Role::Service.grants(Scope::PolicyWrite));
 }
 
 #[test]
-fn scope_from_skill_is_generic() {
-    assert_eq!(Scope::from_skill("supplier.read"), Scope::Read);
-    assert_eq!(Scope::from_skill("foo.consult"), Scope::Consult);
-    assert_eq!(Scope::from_skill("tenant.admin"), Scope::Admin);
-    assert_eq!(Scope::from_skill("negotiate"), Scope::Act);
-    assert_eq!(Scope::from_skill("investigate"), Scope::Act);
-    assert_eq!(Scope::from_skill("anything.custom"), Scope::Act);
+fn skill_maps_to_fine_grained_scope() {
+    assert_eq!(
+        Scope::required_for_skill("supplier.read").unwrap(),
+        Scope::TaskRead
+    );
+    assert_eq!(
+        Scope::required_for_skill("negotiate").unwrap(),
+        Scope::TaskExecute
+    );
+    assert_eq!(
+        Scope::required_for_skill("investigate").unwrap(),
+        Scope::TaskExecute
+    );
+    assert_eq!(
+        Scope::required_for_skill("foo.consult").unwrap(),
+        Scope::AgentConsult
+    );
+    assert!(Scope::required_for_skill("totally.unknown").is_err());
 }
 
 #[test]
-fn scope_serde() {
-    assert_eq!(serde_json::to_string(&Scope::Read).unwrap(), "\"read\"");
-    assert_eq!(serde_json::to_string(&Scope::Act).unwrap(), "\"act\"");
+fn scope_serde_resource_verb() {
+    assert_eq!(
+        serde_json::to_string(&Scope::TaskRead).unwrap(),
+        "\"task:read\""
+    );
+    assert_eq!(
+        serde_json::to_string(&Scope::TaskExecute).unwrap(),
+        "\"task:execute\""
+    );
+}
+
+#[test]
+fn delegation_attenuates_scopes() {
+    let user = [Scope::TaskRead, Scope::TaskExecute, Scope::AuditRead];
+    let agent = [Scope::TaskRead, Scope::TaskExecute, Scope::ToolInvoke];
+    let delegated = [Scope::TaskExecute, Scope::SecretsRead];
+    let effective = intersect_scopes(&intersect_scopes(&user, &agent), &delegated);
+    assert_eq!(effective, vec![Scope::TaskExecute]);
 }

@@ -24,21 +24,31 @@ See [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md). Langfuse: [docs/TODO_LANGFUSE.
 
 ## Trust score
 
-Identity-based bands (`Low` / `Medium` / `High`) from role + credential strength. Permission classes require a minimum band (`Read` ≥ Low; `Consult`/`Act` ≥ Medium; `Admin` ≥ High). Source: [`crates/coop-domain/src/trust.rs`](crates/coop-domain/src/trust.rs).
+Identity-based bands (`Low` / `Medium` / `High`) from role + credential strength, plus a per-scope floor. Source: [`crates/coop-domain/src/trust.rs`](crates/coop-domain/src/trust.rs).
 
 ## RBAC
 
 **Source of truth:** [`crates/coop-domain/src/rbac.rs`](crates/coop-domain/src/rbac.rs)
 
-`Scope` is a generic permission class (`Read` / `Consult` / `Act` / `Admin`), not a product skill. Free-form skill ids map by convention: `*.read` → Read, `*.consult` → Consult, `*.admin` → Admin, else → Act.
+Scopes are fine-grained `resource:verb` capabilities (`task:read`, `task:execute`, `agent:register`, …). They are **independent** — Admin does not imply Act.
 
-| Example skill | Scope | Min trust | Upstream (Lindle adapters) |
-|---------------|-------|-----------|------------------------------|
-| `supplier.read` | Read | Low | MCP `supplier-lookup` (preferred) or Orleans |
-| `negotiate` | Act | Medium | Orleans `/agents/negotiate` |
-| `investigate` | Act | Medium | Orleans `/agents/investigate` |
+`Read` / `Consult` / `Act` / `Admin` are **presets** (bundles of scopes). Roles map to presets:
 
-Demo keys: `nego-a-demo-key`=`Operator`, `nego-b-demo-key`=`Admin`, `supplier-demo-key`=`Reader`, `gateway-service-key`=`Service`.
+| Role | Presets |
+|------|---------|
+| Reader | Read |
+| Contributor | Read + Consult |
+| Operator | Read + Consult + Act |
+| Admin | Admin only |
+| Service | all four (hub machine) |
+
+| Example skill | Required scope | Upstream (Lindle adapters) |
+|---------------|----------------|------------------------------|
+| `supplier.read` | `task:read` | MCP `supplier-lookup` (preferred) or Orleans |
+| `negotiate` | `task:execute` | Orleans `/agents/negotiate` |
+| `investigate` | `task:execute` | Orleans `/agents/investigate` |
+
+Unknown skills are denied. Demo keys: `nego-a-demo-key`=`Operator`, `nego-b-demo-key`=`Admin`, `supplier-demo-key`=`Reader`, `gateway-service-key`=`Service`.
 
 ## Run locally
 

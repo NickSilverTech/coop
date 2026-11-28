@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::rbac::{Principal, RbacLevel, Scope};
+use crate::rbac::{Principal, Role, Scope};
 
 /// Discrete trust band derived from caller identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -42,26 +42,44 @@ pub enum IdentityProof {
 }
 
 impl Scope {
-    /// Minimum trust band required for this permission class.
+    /// Minimum trust band for this capability.
     pub fn min_trust(self) -> TrustScore {
         match self {
-            Scope::Read => TrustScore::Low,
-            Scope::Consult | Scope::Act => TrustScore::Medium,
-            Scope::Admin => TrustScore::High,
+            Scope::AgentRead
+            | Scope::AgentDiscover
+            | Scope::TaskRead
+            | Scope::MessageRead
+            | Scope::Subscribe
+            | Scope::AuditRead => TrustScore::Low,
+            Scope::AgentConsult
+            | Scope::TaskPropose
+            | Scope::TaskCreate
+            | Scope::TaskExecute
+            | Scope::ToolInvoke
+            | Scope::Delegate
+            | Scope::TaskApprove => TrustScore::Medium,
+            Scope::AgentRegister | Scope::AgentDelete | Scope::PolicyWrite | Scope::SecretsRead => {
+                TrustScore::High
+            }
+        }
+    }
+}
+
+impl Role {
+    fn trust_floor(self) -> TrustScore {
+        match self {
+            Role::Reader => TrustScore::Low,
+            Role::Contributor | Role::Operator => TrustScore::Medium,
+            Role::Admin | Role::Service => TrustScore::High,
         }
     }
 }
 
 impl Principal {
-    /// Trust from identity: role clearance + proof strength.
+    /// Trust from identity: strongest role floor + proof strength.
     pub fn trust_score(&self, proof: IdentityProof) -> TrustScore {
-        let Some(level) = self.roles.iter().map(|r| r.max_level()).max() else {
+        let Some(from_role) = self.roles.iter().map(|r| r.trust_floor()).max() else {
             return TrustScore::Untrusted;
-        };
-        let from_role = match level {
-            RbacLevel::Read => TrustScore::Low,
-            RbacLevel::Consult | RbacLevel::Act => TrustScore::Medium,
-            RbacLevel::Admin => TrustScore::High,
         };
         match proof {
             IdentityProof::SharedSecret => from_role,
@@ -77,11 +95,11 @@ impl Principal {
         proof: IdentityProof,
     ) -> anyhow::Result<TrustScore> {
         self.authorize(skill)?;
-        let scope = Scope::from_skill(skill);
+        let scope = Scope::required_for_skill(skill)?;
         let trust = self.trust_score(proof);
         if trust < scope.min_trust() {
             anyhow::bail!(
-                "principal {} trust {trust} below {:?} required for skill `{skill}`",
+                "principal {} trust {trust} below {:?} required for skill `{skill}` ({scope})",
                 self.agent_id,
                 scope.min_trust()
             );

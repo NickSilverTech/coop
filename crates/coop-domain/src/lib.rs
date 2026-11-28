@@ -1,6 +1,6 @@
 //! Coop **domain** layer — pure model, no I/O.
 //!
-//! - [`rbac`] — Role / Scope / RbacLevel / Principal
+//! - [`rbac`] — Role / Scope / ScopePreset / Principal
 //! - [`trust`] — TrustScore from identity
 //! - [`a2a`] — Task, Message, negotiation & supplier params
 
