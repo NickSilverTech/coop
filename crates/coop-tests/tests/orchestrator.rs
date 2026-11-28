@@ -1,4 +1,4 @@
-//! Generic AgentBackendConfig routing by skill.
+//! Hub agent registry config.
 
 use coop_application::{AgentBackendConfig, AgentBackendKind, AuthStyle, OrchestratorConfig};
 
@@ -32,13 +32,30 @@ fn mcp() -> AgentBackendConfig {
     }
 }
 
+fn peer_a() -> AgentBackendConfig {
+    AgentBackendConfig {
+        id: "agent-a".into(),
+        kind: AgentBackendKind::A2aPeer,
+        base_url: "http://127.0.0.1:7091".into(),
+        auth_secret: "peer-secret".into(),
+        auth_style: AuthStyle::Bearer,
+        health_path: "/.well-known/agent.json".into(),
+        default_tenant_id: "shared".into(),
+        skills: vec!["peer.message".into()],
+        priority: 50,
+        required: false,
+    }
+}
+
 #[test]
 fn mcp_preferred_for_task_read() {
     let mut orch = OrchestratorConfig::default();
     orch.push(agents_http());
     orch.push(mcp());
-    let chosen = orch.backend_for_skill("task.read").unwrap();
-    assert_eq!(chosen.kind, AgentBackendKind::Mcp);
+    assert_eq!(
+        orch.backend_for_skill("task.read").unwrap().kind,
+        AgentBackendKind::Mcp
+    );
 }
 
 #[test]
@@ -49,6 +66,17 @@ fn task_execute_uses_agents_http() {
     assert_eq!(
         orch.backend_for_skill("task.execute").unwrap().kind,
         AgentBackendKind::AgentsHttp
+    );
+}
+
+#[test]
+fn peer_by_id() {
+    let mut orch = OrchestratorConfig::default();
+    orch.push(agents_http());
+    orch.push(peer_a());
+    assert_eq!(
+        orch.by_id("agent-a").unwrap().kind,
+        AgentBackendKind::A2aPeer
     );
 }
 

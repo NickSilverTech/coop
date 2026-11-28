@@ -5,7 +5,7 @@ use crate::http_base::HttpBackendBase;
 use crate::models::{
     completed_task, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Part, Task,
 };
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::Result;
 use coop_application::AgentBackendConfig;
 use serde_json::{json, Value};
 
@@ -29,7 +29,7 @@ impl LindleOrleansClient {
             "message": payload,
         });
         let path = format!("/agents/{skill}");
-        let data = self.post_json(&path, &body).await?;
+        let data = self.base.post_json(&path, &body).await?;
         Ok(completed_task(
             skill,
             Artifact {
@@ -45,26 +45,6 @@ impl LindleOrleansClient {
             },
         ))
     }
-
-    async fn post_json(&self, path: &str, body: &Value) -> Result<Value> {
-        let url = format!("{}{path}", self.base.cfg.base_url);
-        let resp = self
-            .base
-            .authed(self.base.http.post(&url))
-            .json(body)
-            .send()
-            .await
-            .with_context(|| format!("POST {path}"))?;
-        let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(anyhow!("backend {path} → HTTP {status}: {text}"));
-        }
-        if text.is_empty() {
-            return Ok(json!({ "ok": true }));
-        }
-        serde_json::from_str(&text).with_context(|| format!("decode {path} body"))
-    }
 }
 
 pub type LindleAgentsClient = LindleOrleansClient;
@@ -77,27 +57,7 @@ impl AgentBackend for LindleOrleansClient {
     fn ensure_ready(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async move {
-            let resp = self
-                .base
-                .health_get()
-                .await
-                .context("backend health request")?;
-            if !resp.status().is_success() {
-                bail!(
-                    "agent backend `{}` not ready at {} (health HTTP {})",
-                    self.base.cfg.id,
-                    self.base.cfg.base_url,
-                    resp.status()
-                );
-            }
-            tracing::info!(
-                id = %self.base.cfg.id,
-                url = %self.base.cfg.base_url,
-                "AgentsHttp backend connected"
-            );
-            Ok(())
-        })
+        Box::pin(async move { self.base.ensure_ready("AgentsHttp backend connected").await })
     }
 
     fn dispatch_skill<'a>(

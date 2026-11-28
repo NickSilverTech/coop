@@ -1,5 +1,5 @@
-use coop_domain::{Principal, Role, Scope, TrustScore};
-use coop_identity::ApiKeyDirectory;
+use coop_domain::{IdentityProof, Principal, Role, Scope, TrustScore};
+use coop_identity::{ApiKeyDirectory, IdentityAuth};
 use http::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 
 fn bearer(key: &str) -> HeaderMap {
@@ -13,10 +13,10 @@ fn bearer(key: &str) -> HeaderMap {
 
 #[test]
 fn operator_ok_reader_denied_admin_not_act() {
-    let dir = ApiKeyDirectory::demo();
-    dir.authenticate_and_authorize(&bearer("agent-a-demo-key"), "task.execute")
+    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
+    auth.authenticate_and_authorize(&bearer("agent-a-demo-key"), "task.execute")
         .unwrap();
-    dir.authenticate_and_authorize(&bearer("agent-a-demo-key"), "task.read")
+    auth.authenticate_and_authorize(&bearer("agent-a-demo-key"), "task.read")
         .unwrap();
 
     let reader = Principal {
@@ -59,7 +59,7 @@ fn trust_bands() {
         roles: vec![Role::Reader],
     };
     assert_eq!(
-        reader.trust_score(coop_domain::IdentityProof::SharedSecret),
+        reader.trust_score(IdentityProof::SharedSecret),
         TrustScore::Low
     );
 }

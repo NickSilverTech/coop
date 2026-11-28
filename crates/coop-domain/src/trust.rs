@@ -35,7 +35,19 @@ impl std::fmt::Display for TrustScore {
 pub enum IdentityProof {
     SharedSecret,
     OAuth2,
+    OpenIdConnect,
     Mtls,
+}
+
+impl IdentityProof {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SharedSecret => "shared_secret",
+            Self::OAuth2 => "oauth2",
+            Self::OpenIdConnect => "openid_connect",
+            Self::Mtls => "mtls",
+        }
+    }
 }
 
 impl Scope {
@@ -66,7 +78,7 @@ impl Principal {
             .unwrap_or(TrustScore::Untrusted);
         match proof {
             IdentityProof::SharedSecret => floor,
-            IdentityProof::OAuth2 => floor.max(TrustScore::Medium),
+            IdentityProof::OAuth2 | IdentityProof::OpenIdConnect => floor.max(TrustScore::Medium),
             IdentityProof::Mtls => TrustScore::High,
         }
     }
