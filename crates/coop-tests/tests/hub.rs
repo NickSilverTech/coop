@@ -26,6 +26,8 @@ impl StubAgent {
                 skills: skills.iter().map(|s| (*s).to_string()).collect(),
                 priority,
                 required: false,
+                http_method: String::new(),
+                http_path: String::new(),
             },
         })
     }

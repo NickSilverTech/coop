@@ -1,7 +1,7 @@
 //! Hub agent registry config.
 
 use crate::backend::AgentBackendConfig;
-use crate::backends::{lindle_mcp_from_env, lindle_orleans_from_env, peers_from_env};
+use crate::backends::{lindle_mcp_from_env, lindle_orleans_from_env, mas_from_env, peers_from_env};
 use anyhow::Result;
 
 #[derive(Debug, Clone, Default)]
@@ -19,6 +19,7 @@ impl OrchestratorConfig {
             backends.push(b);
         }
         backends.extend(peers_from_env()?);
+        backends.extend(mas_from_env()?);
         backends.sort_by_key(|b| b.priority);
         Ok(Self { backends })
     }

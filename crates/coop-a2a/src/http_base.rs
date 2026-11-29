@@ -54,14 +54,69 @@ impl HttpBackendBase {
     }
 
     pub async fn post_json(&self, path: &str, body: &Value) -> Result<Value> {
+        self.request_json("POST", path, None, Some(body)).await
+    }
+
+    /// Flatten JSON object → query pairs; arrays become repeated keys (FastAPI `List` query).
+    pub fn query_pairs(query: &Value) -> Vec<(String, String)> {
+        let Value::Object(map) = query else {
+            return Vec::new();
+        };
+        let mut pairs = Vec::new();
+        for (k, v) in map {
+            match v {
+                Value::Null => {}
+                Value::Array(items) => {
+                    for item in items {
+                        match item {
+                            Value::Null => {}
+                            Value::String(s) => pairs.push((k.clone(), s.clone())),
+                            other => pairs.push((k.clone(), other.to_string())),
+                        }
+                    }
+                }
+                Value::String(s) => pairs.push((k.clone(), s.clone())),
+                other => pairs.push((k.clone(), other.to_string())),
+            }
+        }
+        pairs
+    }
+
+    /// GET/POST; non-JSON bodies become `{"raw": "..."}`.
+    pub async fn request_json(
+        &self,
+        method: &str,
+        path: &str,
+        query: Option<&Value>,
+        body: Option<&Value>,
+    ) -> Result<Value> {
         let url = format!("{}{path}", self.cfg.base_url);
+        let mut req = match method.to_uppercase().as_str() {
+            "GET" => self.http.get(&url),
+            "POST" => self.http.post(&url),
+            other => bail!("unsupported HTTP method `{other}`"),
+        };
+        if let Some(q) = query {
+            let pairs = Self::query_pairs(q);
+            if !pairs.is_empty() {
+                req = req.query(&pairs);
+            }
+        }
+        if let Some(b) = body {
+            req = req.json(b);
+        }
         let resp = self
-            .authed(self.http.post(&url))
-            .json(body)
+            .authed(req)
             .send()
             .await
-            .with_context(|| format!("POST {path}"))?;
+            .with_context(|| format!("{method} {path}"))?;
         let status = resp.status();
+        let content_type = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
         let text = resp.text().await.unwrap_or_default();
         if !status.is_success() {
             bail!("backend {path} → HTTP {status}: {text}");
@@ -69,6 +124,12 @@ impl HttpBackendBase {
         if text.is_empty() {
             return Ok(json!({ "ok": true }));
         }
-        serde_json::from_str(&text).with_context(|| format!("decode {path}"))
+        if let Ok(v) = serde_json::from_str::<Value>(&text) {
+            return Ok(v);
+        }
+        Ok(json!({
+            "raw": text,
+            "content_type": content_type,
+        }))
     }
 }

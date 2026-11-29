@@ -3,6 +3,7 @@
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::card::{security_for_auth, AgentCard, Skill};
 use crate::lindle::LindleOrleansClient;
+use crate::mas::MasHttpClient;
 use crate::mcp::LindleMcpClient;
 use crate::peer::A2aPeerClient;
 use anyhow::{bail, Result};
@@ -13,16 +14,33 @@ use std::sync::Arc;
 
 pub async fn connect_backends(orch: &OrchestratorConfig) -> Result<AgentRegistry> {
     let mut connected: Vec<Arc<dyn AgentBackend>> = Vec::new();
+    let mut mas_base_ready: Vec<String> = Vec::new();
 
     for cfg in &orch.backends {
         let backend: Arc<dyn AgentBackend> = match cfg.kind {
             AgentBackendKind::AgentsHttp => Arc::new(LindleOrleansClient::new(cfg.clone())),
             AgentBackendKind::Mcp => Arc::new(LindleMcpClient::new(cfg.clone())),
             AgentBackendKind::A2aPeer => Arc::new(A2aPeerClient::new(cfg.clone())),
+            AgentBackendKind::MasHttp => Arc::new(MasHttpClient::new(cfg.clone())),
         };
 
+        // One health probe per MAS base URL (many adapters share the same FastAPI).
+        let skip_health = cfg.kind == AgentBackendKind::MasHttp
+            && mas_base_ready.iter().any(|u| u == &cfg.base_url);
+
+        if skip_health {
+            tracing::info!(id = %cfg.id, url = %cfg.base_url, "MAS adapter registered (shared health)");
+            connected.push(backend);
+            continue;
+        }
+
         match backend.ensure_ready().await {
-            Ok(()) => connected.push(backend),
+            Ok(()) => {
+                if cfg.kind == AgentBackendKind::MasHttp {
+                    mas_base_ready.push(cfg.base_url.clone());
+                }
+                connected.push(backend);
+            }
             Err(e) if cfg.required => {
                 bail!("required agent `{}` failed: {e}", cfg.id);
             }
@@ -31,7 +49,7 @@ pub async fn connect_backends(orch: &OrchestratorConfig) -> Result<AgentRegistry
     }
 
     if connected.is_empty() {
-        bail!("no agents connected — set AGENTS_SERVICE_URL, COOP_MCP_URL / LINDLE_MCP_URL, and/or COOP_PEERS_JSON");
+        bail!("no agents connected — set AGENTS_SERVICE_URL, COOP_MCP_URL / LINDLE_MCP_URL, COOP_PEERS_JSON, and/or MAS_BASE_URL");
     }
     Ok(AgentRegistry::new(connected))
 }

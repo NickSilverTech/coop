@@ -25,6 +25,7 @@ export AGENTS_SERVICE_URL=http://127.0.0.1:8080
 export AGENTS_INTERNAL_SECRET=…   # never commit
 # optional: COOP_MCP_URL + MCP_SERVER_SECRET
 # optional: COOP_PEERS_JSON='[{"id":"agent-a","url":"http://127.0.0.1:7091","secret":"…"}]'
+# optional: MAS_BASE_URL=http://127.0.0.1:8000   # MultiAgentSystem FastAPI
 
 cargo run -p coop-a2a --bin coop-gateway
 cargo run -p coop-a2a --bin coop-demo

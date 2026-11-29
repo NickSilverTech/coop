@@ -6,6 +6,7 @@ pub mod client;
 pub mod http_base;
 pub mod hub;
 pub mod lindle;
+pub mod mas;
 pub mod mcp;
 pub mod models;
 pub mod orchestrator_http;

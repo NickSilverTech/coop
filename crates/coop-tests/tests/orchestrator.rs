@@ -14,6 +14,8 @@ fn agents_http() -> AgentBackendConfig {
         skills: vec!["task.execute".into(), "task.read".into()],
         priority: 10,
         required: true,
+        http_method: String::new(),
+        http_path: String::new(),
     }
 }
 
@@ -29,6 +31,8 @@ fn mcp() -> AgentBackendConfig {
         skills: vec!["task.read".into()],
         priority: 0,
         required: false,
+        http_method: String::new(),
+        http_path: String::new(),
     }
 }
 
@@ -44,6 +48,25 @@ fn peer_a() -> AgentBackendConfig {
         skills: vec!["peer.message".into()],
         priority: 50,
         required: false,
+        http_method: String::new(),
+        http_path: String::new(),
+    }
+}
+
+fn mas_agents() -> AgentBackendConfig {
+    AgentBackendConfig {
+        id: "mas-agents".into(),
+        kind: AgentBackendKind::MasHttp,
+        base_url: "http://127.0.0.1:8000".into(),
+        auth_secret: "mas-local".into(),
+        auth_style: AuthStyle::Bearer,
+        health_path: "/docs".into(),
+        default_tenant_id: "demo-tenant".into(),
+        skills: vec!["agents.read".into()],
+        priority: 20,
+        required: false,
+        http_method: "GET".into(),
+        http_path: "/analysis/getAgents".into(),
     }
 }
 
@@ -77,6 +100,25 @@ fn peer_by_id() {
     assert_eq!(
         orch.by_id("agent-a").unwrap().kind,
         AgentBackendKind::A2aPeer
+    );
+}
+
+#[test]
+fn mas_by_id_and_skill() {
+    let mut orch = OrchestratorConfig::default();
+    orch.push(agents_http());
+    orch.push(mas_agents());
+    assert_eq!(
+        orch.by_id("mas-agents").unwrap().kind,
+        AgentBackendKind::MasHttp
+    );
+    assert_eq!(
+        orch.backend_for_skill("agents.read").unwrap().id,
+        "mas-agents"
+    );
+    assert_eq!(
+        orch.by_id("mas-agents").unwrap().http_path,
+        "/analysis/getAgents"
     );
 }
 
