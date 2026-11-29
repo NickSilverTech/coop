@@ -1,9 +1,10 @@
-//! Demo client: call coop-gateway negotiate skill (backed by Lindle).
+//! Demo client: hub `message/send` with a generic skill.
 
 use anyhow::Result;
 use clap::Parser;
 use coop_a2a::client::A2aClient;
-use coop_a2a::models::NegotiateParams;
+use coop_a2a::models::{Message, Part};
+use serde_json::json;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
@@ -11,11 +12,11 @@ struct Args {
     #[arg(long, default_value = "http://127.0.0.1:7090")]
     peer_url: String,
 
-    #[arg(long, default_value = "nego-a-demo-key")]
+    #[arg(long, default_value = "agent-a-demo-key")]
     bearer: String,
 
-    #[arg(long, default_value = "acme-cloud")]
-    supplier_id: String,
+    #[arg(long, default_value = "task.execute")]
+    skill: String,
 }
 
 #[tokio::main]
@@ -31,12 +32,15 @@ async fn main() -> Result<()> {
     println!("Peer Agent Card: {} @ {}", card.name, card.url);
 
     let task = client
-        .negotiate(NegotiateParams {
-            counterparty: "Acme Cloud sales".into(),
-            category: "SaaS".into(),
-            ask: "Prepare options for renewal down 10%".into(),
-            supplier_id: Some(args.supplier_id),
-        })
+        .message_send(
+            &args.skill,
+            Message {
+                role: "user".into(),
+                parts: vec![Part::Data {
+                    data: json!({ "text": "hello from coop-demo" }),
+                }],
+            },
+        )
         .await?;
 
     println!("Task {} status={:?}", task.id, task.status);

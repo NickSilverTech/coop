@@ -1,20 +1,15 @@
 # A2A auth + gateway flow
 
-## AuthN / AuthZ / Trust
-
-1. Agent Card advertises Bearer (and future OAuth2 / mTLS).
+1. Agent Card advertises Bearer (and optional OAuth2 / mTLS).
 2. Caller sends `Authorization: Bearer …`.
-3. `coop-identity` maps key → `Principal`.
-4. Domain: RBAC scope check **and** identity [`TrustScore`](../crates/coop-domain/src/trust.rs) floor.
-5. Gateway dispatches to Lindle Orleans or MCP.
-
-## Flow
+3. `coop-identity` AuthN → `Principal`.
+4. Domain: skill → [`Scope`](../crates/coop-domain/src/rbac.rs) by convention; role presets (Admin ≠ Act) + [`TrustScore`](../crates/coop-domain/src/trust.rs).
+5. Hub routes by `target_agent` or skill priority to any `AgentBackend`.
 
 ```text
-foreign/demo agent --A2A--> coop-gateway
+agent --A2A message/send--> coop-gateway
                               | AuthN → TrustScore → AuthZ
-                              +--> Lindle /mcp        (supplier.read)
-                              +--> Lindle /agents/*   (negotiate, investigate)
+                              +--> adapters (AgentsHttp / MCP / peers)
 ```
 
-Demo: `coop-demo` → `http://127.0.0.1:7090` with `nego-a-demo-key`.
+Demo: `coop-demo` with `agent-a-demo-key`, skill `task.execute`.

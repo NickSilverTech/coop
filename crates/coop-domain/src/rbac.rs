@@ -1,77 +1,85 @@
-//! Generic RBAC — clear roles + levels; scopes are independent permissions.
-//!
-//! Defined here in the **domain** layer (`coop-domain::rbac`):
-//! - [`Role`] — who you are (generic, product-agnostic)
-//! - [`RbacLevel`] — how strong the grant is
-//! - [`Scope`] — what skill/permission (A2A skill ids)
-//!
-//! AuthZ rule: principal may invoke a skill iff their highest role
-//! [`Role::max_level`] is ≥ that skill's [`Scope::required_level`].
+//! Hub AuthZ: `resource:verb` scopes; roles are preset bundles (Admin ≠ Act).
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
-/// Permission / A2A skill. Add variants without changing [`Role`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum Scope {
-    Negotiate,
-    #[serde(rename = "supplier.read")]
-    SupplierRead,
-    Investigate,
+    #[serde(rename = "agent:read")]
+    AgentRead,
+    #[serde(rename = "task:read")]
+    TaskRead,
+    #[serde(rename = "message:read")]
+    MessageRead,
+    #[serde(rename = "agent:consult")]
+    AgentConsult,
+    #[serde(rename = "task:create")]
+    TaskCreate,
+    #[serde(rename = "task:execute")]
+    TaskExecute,
+    #[serde(rename = "tool:invoke")]
+    ToolInvoke,
+    #[serde(rename = "agent:register")]
+    AgentRegister,
+    #[serde(rename = "agent:delete")]
+    AgentDelete,
+    #[serde(rename = "policy:write")]
+    PolicyWrite,
+    #[serde(rename = "audit:read")]
+    AuditRead,
 }
 
+const READ: &[Scope] = &[Scope::AgentRead, Scope::TaskRead, Scope::MessageRead];
+const CONSULT: &[Scope] = &[Scope::AgentConsult];
+const ACT: &[Scope] = &[Scope::TaskCreate, Scope::TaskExecute, Scope::ToolInvoke];
+const ADMIN: &[Scope] = &[
+    Scope::AgentRegister,
+    Scope::AgentDelete,
+    Scope::PolicyWrite,
+    Scope::AuditRead,
+];
+
 impl Scope {
-    pub fn skill_id(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
-            Scope::Negotiate => "negotiate",
-            Scope::SupplierRead => "supplier.read",
-            Scope::Investigate => "investigate",
+            Self::AgentRead => "agent:read",
+            Self::TaskRead => "task:read",
+            Self::MessageRead => "message:read",
+            Self::AgentConsult => "agent:consult",
+            Self::TaskCreate => "task:create",
+            Self::TaskExecute => "task:execute",
+            Self::ToolInvoke => "tool:invoke",
+            Self::AgentRegister => "agent:register",
+            Self::AgentDelete => "agent:delete",
+            Self::PolicyWrite => "policy:write",
+            Self::AuditRead => "audit:read",
         }
     }
 
-    pub fn required_level(self) -> RbacLevel {
-        match self {
-            Scope::SupplierRead => RbacLevel::Read,
-            Scope::Negotiate | Scope::Investigate => RbacLevel::Act,
+    /// `*.read` → task:read, `*.consult` → agent:consult, `peer.message` → tool:invoke, else task:execute.
+    pub fn for_skill(skill: &str) -> Result<Self> {
+        let s = skill.trim();
+        if s.is_empty() {
+            bail!("missing skill");
         }
-    }
-
-    pub fn from_skill(skill: &str) -> Result<Self> {
-        match skill {
-            "negotiate" => Ok(Scope::Negotiate),
-            "supplier.read" => Ok(Scope::SupplierRead),
-            "investigate" => Ok(Scope::Investigate),
-            other => bail!("unknown skill `{other}`"),
-        }
+        Ok(if s.ends_with(".read") {
+            Self::TaskRead
+        } else if s.ends_with(".consult") {
+            Self::AgentConsult
+        } else if s == "peer.message" {
+            Self::ToolInvoke
+        } else {
+            Self::TaskExecute
+        })
     }
 }
 
 impl std::fmt::Display for Scope {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.skill_id())
+        f.write_str(self.as_str())
     }
 }
 
-/// Clearance ladder (generic): Read < Consult < Act < Admin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RbacLevel {
-    Read = 1,
-    Consult = 2,
-    Act = 3,
-    Admin = 4,
-}
-
-/// Generic RBAC roles — not tied to negotiation/supplier product names.
-///
-/// | Role | max_level | Typical use |
-/// |------|-----------|-------------|
-/// | `Reader` | Read | read-only callers |
-/// | `Contributor` | Consult | enrich / advise |
-/// | `Operator` | Act | run skills that change workflow state |
-/// | `Admin` | Admin | full authority |
-/// | `Service` | Admin | gateway / machine identity |
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
@@ -83,13 +91,20 @@ pub enum Role {
 }
 
 impl Role {
-    /// Ceiling level this role confers on **any** scope.
-    pub fn max_level(self) -> RbacLevel {
+    pub fn grants(self, scope: Scope) -> bool {
         match self {
-            Role::Reader => RbacLevel::Read,
-            Role::Contributor => RbacLevel::Consult,
-            Role::Operator => RbacLevel::Act,
-            Role::Admin | Role::Service => RbacLevel::Admin,
+            Self::Reader => READ.contains(&scope),
+            Self::Contributor => READ.contains(&scope) || CONSULT.contains(&scope),
+            Self::Operator => {
+                READ.contains(&scope) || CONSULT.contains(&scope) || ACT.contains(&scope)
+            }
+            Self::Admin => ADMIN.contains(&scope),
+            Self::Service => {
+                READ.contains(&scope)
+                    || CONSULT.contains(&scope)
+                    || ACT.contains(&scope)
+                    || ADMIN.contains(&scope)
+            }
         }
     }
 }
@@ -102,25 +117,15 @@ pub struct Principal {
 }
 
 impl Principal {
-    pub fn level_for(&self, _scope: Scope) -> Option<RbacLevel> {
-        self.roles.iter().map(|r| r.max_level()).max()
-    }
-
-    pub fn can_invoke(&self, scope: Scope) -> bool {
-        self.level_for(scope)
-            .is_some_and(|lvl| lvl >= scope.required_level())
-    }
-
-    pub fn authorize(&self, skill: &str) -> Result<()> {
-        let scope = Scope::from_skill(skill)?;
-        if self.can_invoke(scope) {
-            Ok(())
+    pub fn authorize(&self, skill: &str) -> Result<Scope> {
+        let scope = Scope::for_skill(skill)?;
+        if self.roles.iter().any(|r| r.grants(scope)) {
+            Ok(scope)
         } else {
             bail!(
-                "principal {} (roles {:?}) lacks {scope} at RBAC >= {:?} for skill `{skill}`",
+                "principal {} (roles {:?}) lacks `{scope}` for skill `{skill}`",
                 self.agent_id,
-                self.roles,
-                scope.required_level()
+                self.roles
             )
         }
     }

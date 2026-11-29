@@ -49,7 +49,7 @@ terraform apply
 ```bash
 export AGENTS_SERVICE_URL=http://127.0.0.1:8080
 export AGENTS_INTERNAL_SECRET=...
-# optional: LINDLE_MCP_URL + MCP_SERVER_SECRET for supplier.read via MCP
+# optional: COOP_MCP_URL + MCP_SERVER_SECRET
 cargo run -p coop-a2a --bin coop-gateway
 cargo run -p coop-a2a --bin coop-demo
 ```

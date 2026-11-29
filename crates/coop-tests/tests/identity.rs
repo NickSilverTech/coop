@@ -1,41 +1,58 @@
-//! Identity AuthN + domain RBAC AuthZ + trust score.
-
-use coop_domain::{IdentityProof, Principal, RbacLevel, Role, Scope, TrustScore};
-use coop_identity::ApiKeyDirectory;
+use coop_domain::{IdentityProof, Principal, Role, Scope, TrustScore};
+use coop_identity::{ApiKeyDirectory, IdentityAuth};
 use http::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 
-#[test]
-fn bearer_auth_and_skill_scope() {
-    let dir = ApiKeyDirectory::demo();
-    let mut headers = HeaderMap::new();
-    headers.insert(
+fn bearer(key: &str) -> HeaderMap {
+    let mut h = HeaderMap::new();
+    h.insert(
         AUTHORIZATION,
-        HeaderValue::from_static("Bearer nego-a-demo-key"),
+        HeaderValue::from_str(&format!("Bearer {key}")).unwrap(),
     );
-    let p = dir.authenticate(&headers).unwrap();
-    assert_eq!(p.agent_id, "negotiation-a");
-    assert_eq!(p.roles, vec![Role::Operator]);
-    p.authorize("negotiate").unwrap();
-    p.authorize("supplier.read").unwrap();
+    h
 }
 
 #[test]
-fn authenticate_and_authorize_helper() {
-    let dir = ApiKeyDirectory::demo();
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        AUTHORIZATION,
-        HeaderValue::from_static("Bearer nego-a-demo-key"),
-    );
-    let (p, trust) = dir
-        .authenticate_and_authorize(&headers, "negotiate")
+fn operator_ok_reader_denied_admin_not_act() {
+    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
+    auth.authenticate_and_authorize(&bearer("agent-a-demo-key"), "task.execute")
         .unwrap();
-    assert_eq!(p.agent_id, "negotiation-a");
-    assert_eq!(trust, TrustScore::Medium);
+    auth.authenticate_and_authorize(&bearer("agent-a-demo-key"), "task.read")
+        .unwrap();
+
+    let reader = Principal {
+        agent_id: "r".into(),
+        tenant_id: "t".into(),
+        roles: vec![Role::Reader],
+    };
+    assert!(reader.authorize("task.read").is_ok());
+    assert!(reader.authorize("task.execute").is_err());
+
+    let admin = Principal {
+        agent_id: "a".into(),
+        tenant_id: "t".into(),
+        roles: vec![Role::Admin],
+    };
+    assert!(admin.authorize("task.execute").is_err());
+    assert!(Role::Admin.grants(Scope::AuditRead));
+    assert!(!Role::Admin.grants(Scope::TaskExecute));
 }
 
 #[test]
-fn trust_score_from_identity() {
+fn skill_convention() {
+    assert_eq!(Scope::for_skill("task.read").unwrap(), Scope::TaskRead);
+    assert_eq!(
+        Scope::for_skill("agent.consult").unwrap(),
+        Scope::AgentConsult
+    );
+    assert_eq!(Scope::for_skill("peer.message").unwrap(), Scope::ToolInvoke);
+    assert_eq!(
+        Scope::for_skill("task.execute").unwrap(),
+        Scope::TaskExecute
+    );
+}
+
+#[test]
+fn trust_bands() {
     let reader = Principal {
         agent_id: "r".into(),
         tenant_id: "t".into(),
@@ -45,76 +62,13 @@ fn trust_score_from_identity() {
         reader.trust_score(IdentityProof::SharedSecret),
         TrustScore::Low
     );
-    assert!(reader
-        .authorize_with_trust("negotiate", IdentityProof::SharedSecret)
-        .is_err());
-    assert!(reader
-        .authorize_with_trust("supplier.read", IdentityProof::SharedSecret)
-        .is_ok());
-
-    let admin = Principal {
-        agent_id: "a".into(),
-        tenant_id: "t".into(),
-        roles: vec![Role::Admin],
-    };
-    assert_eq!(
-        admin.trust_score(IdentityProof::SharedSecret),
-        TrustScore::High
-    );
-    assert_eq!(admin.trust_score(IdentityProof::Mtls), TrustScore::High);
-}
-
-#[test]
-fn reader_cannot_negotiate() {
-    let p = Principal {
-        agent_id: "low".into(),
-        tenant_id: "t".into(),
-        roles: vec![Role::Reader],
-    };
-    assert!(!p.can_invoke(Scope::Negotiate));
-    assert!(p.can_invoke(Scope::SupplierRead));
-    assert!(p.authorize("negotiate").is_err());
-}
-
-#[test]
-fn admin_can_negotiate() {
-    let p = Principal {
-        agent_id: "hi".into(),
-        tenant_id: "t".into(),
-        roles: vec![Role::Admin],
-    };
-    assert!(p.can_invoke(Scope::Negotiate));
-    assert_eq!(p.level_for(Scope::Negotiate), Some(RbacLevel::Admin));
-    p.authorize("negotiate").unwrap();
-}
-
-#[test]
-fn role_levels_are_generic() {
-    assert_eq!(Role::Reader.max_level(), RbacLevel::Read);
-    assert_eq!(Role::Contributor.max_level(), RbacLevel::Consult);
-    assert_eq!(Role::Operator.max_level(), RbacLevel::Act);
-    assert_eq!(Role::Admin.max_level(), RbacLevel::Admin);
-    assert_eq!(Role::Service.max_level(), RbacLevel::Admin);
-}
-
-#[test]
-fn scope_serde() {
-    assert_eq!(
-        serde_json::to_string(&Scope::SupplierRead).unwrap(),
-        "\"supplier.read\""
-    );
 }
 
 /// Shape expected from gateway `GET /whoami` (AuthN + trust, no skill).
 #[test]
 fn whoami_introspection_payload() {
     let dir = ApiKeyDirectory::demo();
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        AUTHORIZATION,
-        HeaderValue::from_static("Bearer nego-a-demo-key"),
-    );
-    let p = dir.authenticate(&headers).unwrap();
+    let p = dir.authenticate(&bearer("agent-a-demo-key")).unwrap();
     let proof = IdentityProof::SharedSecret;
     let trust = p.trust_score(proof);
     let body = serde_json::json!({
@@ -124,8 +78,8 @@ fn whoami_introspection_payload() {
         "trust": trust.as_str(),
         "proof": proof,
     });
-    assert_eq!(body["agent_id"], "negotiation-a");
-    assert_eq!(body["tenant_id"], "buyer-tenant");
+    assert_eq!(body["agent_id"], "agent-a");
+    assert_eq!(body["tenant_id"], "tenant-a");
     assert_eq!(body["roles"], serde_json::json!(["operator"]));
     assert_eq!(body["trust"], "medium");
     assert_eq!(body["proof"], "shared_secret");

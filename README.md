@@ -1,70 +1,43 @@
-# Coop — Identity + A2A
+# Coop
 
-**A2A phone line** so foreign agents can reach [Lindle](https://github.com/PiotrZak/Lindle) — Orleans Agents and/or Lindle MCP — with AuthN, identity **trust score**, and RBAC.
-
-Not a YCA chat wrapper; YCA construction tools stay on YCA.
-
-## Architecture
-
-![Coop DDD architecture](./docs/architecture.svg)
+A2A **auth hub**: agents authenticate here, then Coop routes to any registered adapter (AgentsHttp, MCP, peers, …).
 
 ```
-Foreign A2A agent
-        |
-        v
- coop-gateway  -- AuthN + TrustScore + AuthZ
-        |
-        +-- Lindle Orleans  POST /agents/*
-        +-- Lindle MCP      tools/call   (optional)
+Agent A ──┐
+Agent B ──┼──► coop-gateway ──► adapters (by target_agent or skill)
+Agent N ──┘         │ AuthN + trust + RBAC
 ```
 
-**Repo:** https://github.com/PiotrZak/coop
-
-See [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md). Langfuse: [docs/TODO_LANGFUSE.md](docs/TODO_LANGFUSE.md) (TODO only).
-
-## Trust score
-
-Identity-based bands (`Low` / `Medium` / `High`) from role + credential strength. Skills require a minimum band (`supplier.read` ≥ Low; `negotiate` / `investigate` ≥ Medium). Source: [`crates/coop-domain/src/trust.rs`](crates/coop-domain/src/trust.rs).
+More: [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [docs/A2A_AUTH_AND_FLOW.md](docs/A2A_AUTH_AND_FLOW.md)
 
 ## RBAC
 
-**Source of truth:** [`crates/coop-domain/src/rbac.rs`](crates/coop-domain/src/rbac.rs)
+[`rbac.rs`](crates/coop-domain/src/rbac.rs) — `resource:verb` scopes; role presets (**Admin ≠ Act**).
 
-| Skill | Min RBAC | Min trust | Upstream |
-|-------|----------|-----------|----------|
-| `supplier.read` | Read | Low | MCP `supplier-lookup` (preferred) or Orleans |
-| `negotiate` | Act | Medium | Orleans `/agents/negotiate` |
-| `investigate` | Act | Medium | Orleans `/agents/investigate` |
+Skill → scope: `*.read` / `*.consult` / `peer.message`→`tool:invoke` / else→`task:execute`.
 
-Demo keys: `nego-a-demo-key`=`Operator`, `nego-b-demo-key`=`Admin`, `supplier-demo-key`=`Reader`, `gateway-service-key`=`Service`.
+Demo keys: `agent-a-demo-key` / `agent-b-demo-key` (Operator), `reader-demo-key` (Reader), `gateway-service-key` (Service).
 
-## Run locally
+## Run
 
 ```bash
 export AGENTS_SERVICE_URL=http://127.0.0.1:8080
-export AGENTS_INTERNAL_SECRET=...          # Lindle Agents — never commit
-# optional MCP:
-# export LINDLE_MCP_URL=http://127.0.0.1:8000/mcp
-# export MCP_SERVER_SECRET=...
+export AGENTS_INTERNAL_SECRET=…   # never commit
+# optional: COOP_MCP_URL + MCP_SERVER_SECRET
+# optional: COOP_PEERS_JSON='[{"id":"agent-a","url":"http://127.0.0.1:7091","secret":"…"}]'
 
 cargo run -p coop-a2a --bin coop-gateway
 cargo run -p coop-a2a --bin coop-demo
 ```
 
-Agent Card: `GET http://127.0.0.1:7090/.well-known/agent.json`
+## Crates
 
-## Crates (DDD)
+| Crate | Role |
+|-------|------|
+| `coop-domain` | RBAC + TrustScore + A2A types |
+| `coop-application` | Agent registry config |
+| `coop-identity` | AuthN (secret / OAuth2 / OIDC / mTLS) |
+| `coop-a2a` | Hub gateway + adapters |
+| `coop-tests` | Tests |
 
-| Layer | Crate | Role |
-|-------|-------|------|
-| Domain | `coop-domain` | RBAC + TrustScore + A2A types |
-| Application | `coop-application` | Orchestrator + Orleans/MCP backend config |
-| Infrastructure | `coop-identity` | Bearer AuthN |
-| Presentation | `coop-a2a` | Gateway + demo client |
-| Test | `coop-tests` | Cross-layer tests |
-
-## CI / CD
-
-See [docs/DEPLOY.md](docs/DEPLOY.md).
-
-Apache-2.0.
+Apache-2.0

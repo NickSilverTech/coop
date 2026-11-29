@@ -1,9 +1,6 @@
-//! Transport DTOs + domain A2A re-exports.
+//! Re-export A2A models + JSON-RPC envelope types for the gateway.
 
-pub use coop_domain::{
-    completed_task, Artifact, Message, NegotiateParams, Part, SupplierLookupParams, Task,
-    TaskStatus,
-};
+pub use coop_domain::{completed_task, Artifact, Message, Part, Task, TaskStatus};
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -13,6 +10,7 @@ pub struct JsonRpcRequest {
     pub jsonrpc: String,
     pub id: String,
     pub method: String,
+    #[serde(default)]
     pub params: serde_json::Value,
 }
 
@@ -55,7 +53,6 @@ impl JsonRpcResponse {
     }
 }
 
-/// Map AuthN/AuthZ failure text → HTTP status + JSON-RPC code.
 pub fn auth_failure(msg: &str) -> (StatusCode, i32) {
     if msg.contains("missing credentials") || msg.contains("invalid credentials") {
         (StatusCode::UNAUTHORIZED, -32001)
