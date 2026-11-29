@@ -9,7 +9,7 @@ use axum::{Json, Router};
 use clap::Parser;
 use coop_a2a::card::AgentCard;
 use coop_a2a::hub::{HubError, HubService};
-use coop_a2a::models::{JsonRpcRequest, JsonRpcResponse};
+use coop_a2a::models::{auth_failure, JsonRpcRequest, JsonRpcResponse};
 use coop_a2a::orchestrator_http::{build_card, connect_backends};
 use coop_application::OrchestratorConfig;
 use coop_identity::IdentityAuth;
@@ -28,6 +28,7 @@ struct Args {
 struct AppState {
     card: AgentCard,
     hub: HubService,
+    auth: Arc<IdentityAuth>,
 }
 
 #[tokio::main]
@@ -44,7 +45,7 @@ async fn main() -> Result<()> {
     let agents = connect_backends(&orch).await?;
     let auth = Arc::new(IdentityAuth::from_env().await?);
     let card = build_card(&format!("http://{}", args.addr), &orch, &auth);
-    let hub = HubService::new(auth, agents);
+    let hub = HubService::new(auth.clone(), agents);
 
     let app = Router::new()
         .route(
@@ -55,13 +56,37 @@ async fn main() -> Result<()> {
             "/health",
             get(|| async { Json(serde_json::json!({ "ok": true, "role": "auth_hub" })) }),
         )
+        .route("/whoami", get(whoami))
         .route("/a2a", post(a2a_rpc))
         .layer(CorsLayer::permissive())
-        .with_state(AppState { card, hub });
+        .with_state(AppState { card, hub, auth });
 
     tracing::info!("coop auth hub on http://{}", args.addr);
     axum::serve(tokio::net::TcpListener::bind(args.addr).await?, app).await?;
     Ok(())
+}
+
+/// Authenticated identity introspection — AuthN only, no skill / Lindle.
+async fn whoami(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let (principal, proof) = match state.auth.authenticate(&headers) {
+        Ok(p) => p,
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, _) = auth_failure(&msg);
+            return (status, Json(serde_json::json!({ "error": msg }))).into_response();
+        }
+    };
+
+    let trust = principal.trust_score(proof);
+
+    Json(serde_json::json!({
+        "agent_id": principal.agent_id,
+        "tenant_id": principal.tenant_id,
+        "roles": principal.roles,
+        "trust": trust.as_str(),
+        "proof": proof,
+    }))
+    .into_response()
 }
 
 async fn a2a_rpc(
@@ -95,5 +120,71 @@ async fn a2a_rpc(
             Json(JsonRpcResponse::err(id, -32002, message)),
         )
             .into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::to_bytes;
+    use axum::http::{HeaderValue, StatusCode};
+    use coop_a2a::agent_backend::AgentRegistry;
+    use coop_identity::{ApiKeyDirectory, MtlsDirectory};
+
+    fn state() -> AppState {
+        let auth = Arc::new(IdentityAuth::new(
+            ApiKeyDirectory::demo(),
+            None,
+            Some(MtlsDirectory::demo()),
+        ));
+        AppState {
+            card: AgentCard {
+                name: String::new(),
+                description: String::new(),
+                url: String::new(),
+                version: String::new(),
+                skills: vec![],
+                security: vec![],
+            },
+            hub: HubService::new(auth.clone(), AgentRegistry::default()),
+            auth,
+        }
+    }
+
+    async fn introspect(headers: HeaderMap) -> (StatusCode, serde_json::Value) {
+        let response = whoami(State(state()), headers).await.into_response();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn whoami_authenticates_without_skill_authorization() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-api-key", HeaderValue::from_static("reader-demo-key"));
+        let (status, body) = introspect(headers).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["agent_id"], "reader");
+        assert_eq!(body["roles"], serde_json::json!(["reader"]));
+        assert_eq!(body["trust"], "low");
+        assert_eq!(body["proof"], "shared_secret");
+
+        let (status, _) = introspect(HeaderMap::new()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn whoami_reports_mtls_proof_and_trust() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-ssl-client-verify", HeaderValue::from_static("SUCCESS"));
+        headers.insert(
+            "x-ssl-client-s-dn",
+            HeaderValue::from_static("CN=agent-a.agents.local"),
+        );
+        let (status, body) = introspect(headers).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["agent_id"], "agent-a");
+        assert_eq!(body["trust"], "high");
+        assert_eq!(body["proof"], "mtls");
     }
 }

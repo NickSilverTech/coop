@@ -63,3 +63,24 @@ fn trust_bands() {
         TrustScore::Low
     );
 }
+
+/// Shape expected from gateway `GET /whoami` (AuthN + trust, no skill).
+#[test]
+fn whoami_introspection_payload() {
+    let dir = ApiKeyDirectory::demo();
+    let p = dir.authenticate(&bearer("agent-a-demo-key")).unwrap();
+    let proof = IdentityProof::SharedSecret;
+    let trust = p.trust_score(proof);
+    let body = serde_json::json!({
+        "agent_id": p.agent_id,
+        "tenant_id": p.tenant_id,
+        "roles": p.roles,
+        "trust": trust.as_str(),
+        "proof": proof,
+    });
+    assert_eq!(body["agent_id"], "agent-a");
+    assert_eq!(body["tenant_id"], "tenant-a");
+    assert_eq!(body["roles"], serde_json::json!(["operator"]));
+    assert_eq!(body["trust"], "medium");
+    assert_eq!(body["proof"], "shared_secret");
+}
