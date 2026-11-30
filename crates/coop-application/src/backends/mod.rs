@@ -1,10 +1,12 @@
 //! Env factories — each returns [`crate::backend::AgentBackendConfig`] for the hub registry.
 
+mod fleets;
 mod lindle;
 mod mas;
 mod peers;
 mod routes;
 
+pub use fleets::{demo_procurement_fleet, fleets_from_env};
 pub use lindle::{lindle_mcp_from_env, lindle_orleans_from_env};
 pub use mas::mas_from_env;
 pub use peers::peers_from_env;
