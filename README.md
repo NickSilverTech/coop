@@ -1,14 +1,15 @@
 # Coop
 
-A2A **auth hub**: agents authenticate here, then Coop routes to any registered adapter (AgentsHttp, MCP, peers, …).
+A2A **auth hub**: agents authenticate here; Coop routes to registered adapters (AgentsHttp, MAS, MCP, peers, in-hub sequencer).
 
-```
-Agent A ──┐
-Agent B ──┼──► coop-gateway ──► adapters (by target_agent or skill)
-Agent N ──┘         │ AuthN + trust + RBAC
+```text
+agent-a / agent-b ──┐
+service / Temporal ─┼──► coop-gateway ──► agents-http · mas · …
+                    │      AuthN + trust + RBAC
+                    │      GET /fleets  (roster only)
 ```
 
-More: [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [docs/A2A_AUTH_AND_FLOW.md](docs/A2A_AUTH_AND_FLOW.md)
+See [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md) for skills, fleets, and env.
 
 ## RBAC
 
@@ -23,9 +24,9 @@ Demo keys: `agent-a-demo-key` / `agent-b-demo-key` (Operator), `reader-demo-key`
 ```bash
 export AGENTS_SERVICE_URL=http://127.0.0.1:8080
 export AGENTS_INTERNAL_SECRET=…   # never commit
-# optional: COOP_MCP_URL + MCP_SERVER_SECRET
-# optional: COOP_PEERS_JSON='[{"id":"agent-a","url":"http://127.0.0.1:7091","secret":"…"}]'
-# optional: MAS_BASE_URL=http://127.0.0.1:8000   # MultiAgentSystem FastAPI
+# optional: MAS_BASE_URL=http://127.0.0.1:8000
+# optional: COOP_FLEETS_JSON='[…]'   # else demo fleet "procurement" when sequencer on
+# optional: COOP_PROCUREMENT_ORCHESTRATOR=0  # disable in-hub sequencer
 
 cargo run -p coop-a2a --bin coop-gateway
 cargo run -p coop-a2a --bin coop-demo
@@ -35,10 +36,10 @@ cargo run -p coop-a2a --bin coop-demo
 
 | Crate | Role |
 |-------|------|
-| `coop-domain` | RBAC + TrustScore + A2A types |
-| `coop-application` | Agent registry config |
+| `coop-domain` | RBAC · Trust · A2A types · **Fleet** |
+| `coop-application` | Adapter + fleet config from env |
 | `coop-identity` | AuthN (secret / OAuth2 / OIDC / mTLS) |
-| `coop-a2a` | Hub gateway + adapters |
+| `coop-a2a` | Gateway + adapters + `procurement.sequence` |
 | `coop-tests` | Tests |
 
 Apache-2.0
