@@ -3,7 +3,8 @@
 use crate::agent_backend::AgentBackend;
 use crate::http_base::HttpBackendBase;
 use crate::models::{
-    completed_task, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Part, Task,
+    completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Part,
+    Task,
 };
 use anyhow::{anyhow, bail, Context, Result};
 use coop_application::AgentBackendConfig;
@@ -132,13 +133,9 @@ impl AgentBackend for LindleMcpClient {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>>
     {
         Box::pin(async move {
-            let message: Message =
-                serde_json::from_value(req.params.get("message").cloned().unwrap_or(Value::Null))
-                    .unwrap_or(Message {
-                        role: "user".into(),
-                        parts: vec![],
-                    });
-            let task = self.forward(skill, &message).await?;
+            let task = self
+                .forward(skill, &message_from_params(&req.params))
+                .await?;
             Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
         })
     }

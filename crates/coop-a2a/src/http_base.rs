@@ -1,7 +1,7 @@
 //! Shared HTTP + auth for adapters.
 
 use anyhow::{bail, Context, Result};
-use coop_application::{AgentBackendConfig, AuthStyle};
+use coop_application::{AgentBackendConfig, AuthStyle, SkillRoute};
 use reqwest::{Client, RequestBuilder};
 use serde_json::{json, Value};
 
@@ -55,6 +55,26 @@ impl HttpBackendBase {
 
     pub async fn post_json(&self, path: &str, body: &Value) -> Result<Value> {
         self.request_json("POST", path, None, Some(body)).await
+    }
+
+    /// Split payload into query/body. `post_as_query`: MAS-style POST also sends query.
+    /// Optional `$query` / `$body` overrides. GET and `query_only` → query (+ empty body).
+    pub fn split_payload(
+        route: &SkillRoute,
+        payload: &Value,
+        post_as_query: bool,
+    ) -> (Option<Value>, Option<Value>) {
+        if let Some(obj) = payload.as_object() {
+            if obj.contains_key("$query") || obj.contains_key("$body") {
+                return (obj.get("$query").cloned(), obj.get("$body").cloned());
+            }
+        }
+        match route.method.to_uppercase().as_str() {
+            "GET" => (Some(payload.clone()), None),
+            _ if route.query_only => (Some(payload.clone()), Some(json!({}))),
+            _ if post_as_query => (Some(payload.clone()), Some(payload.clone())),
+            _ => (None, Some(payload.clone())),
+        }
     }
 
     /// Flatten JSON object → query pairs; arrays become repeated keys (FastAPI `List` query).

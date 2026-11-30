@@ -8,8 +8,10 @@ pub enum AgentBackendKind {
     AgentsHttp,
     Mcp,
     A2aPeer,
-    /// MultiAgentSystem FastAPI (`MAS_BASE_URL`).
+    /// Opaque HTTP skill→route map (`MAS_BASE_URL`, etc.).
     MasHttp,
+    /// In-hub sequencer (`procurement-orchestrator`) — calls sibling agents only.
+    LocalOrchestrator,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +20,32 @@ pub enum AuthStyle {
     Bearer,
     BearerAndLindleHeader,
     McpSecret,
+}
+
+/// Generic skill → upstream HTTP mapping (MasHttp + AgentsHttp).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillRoute {
+    pub skill: String,
+    pub method: String,
+    pub path: String,
+    #[serde(default)]
+    pub query_only: bool,
+}
+
+impl SkillRoute {
+    pub fn new(
+        skill: impl Into<String>,
+        method: impl Into<String>,
+        path: impl Into<String>,
+        query_only: bool,
+    ) -> Self {
+        Self {
+            skill: skill.into(),
+            method: method.into(),
+            path: path.into(),
+            query_only,
+        }
+    }
 }
 
 /// `id` is the hub `target_agent`.
@@ -33,10 +61,8 @@ pub struct AgentBackendConfig {
     pub skills: Vec<String>,
     pub priority: u32,
     pub required: bool,
-    /// MasHttp: `GET` / `POST` (empty for other kinds).
-    pub http_method: String,
-    /// MasHttp: path on base URL (empty for other kinds).
-    pub http_path: String,
+    /// Skill→HTTP routes (MasHttp / AgentsHttp). Empty for MCP / peers.
+    pub routes: Vec<SkillRoute>,
 }
 
 impl std::fmt::Debug for AgentBackendConfig {
@@ -49,8 +75,7 @@ impl std::fmt::Debug for AgentBackendConfig {
             .field("auth_style", &self.auth_style)
             .field("skills", &self.skills)
             .field("priority", &self.priority)
-            .field("http_method", &self.http_method)
-            .field("http_path", &self.http_path)
+            .field("routes", &self.routes)
             .finish()
     }
 }
@@ -58,5 +83,9 @@ impl std::fmt::Debug for AgentBackendConfig {
 impl AgentBackendConfig {
     pub fn supports(&self, skill: &str) -> bool {
         self.skills.iter().any(|s| s == skill)
+    }
+
+    pub fn route_for(&self, skill: &str) -> Option<&SkillRoute> {
+        self.routes.iter().find(|r| r.skill == skill)
     }
 }
