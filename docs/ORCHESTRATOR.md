@@ -9,9 +9,11 @@ Foreign A2A agent  --A2A-->  coop-gateway  --+--> AgentsHttp / MAS / MCP / peers
 
 ## Env
 
-**Full list:** [ENV.md](./ENV.md) (necessary vs optional).
+**Full list:** [ENV.md](./ENV.md).
 
-Quick procurement demo: `AGENTS_SERVICE_URL` + `AGENTS_INTERNAL_SECRET` (+ optional `MAS_BASE_URL`). Sequencer and demo fleet are on by default.
+Quick procurement demo: `AGENTS_SERVICE_URL` + `AGENTS_INTERNAL_SECRET` (+ optional `MAS_BASE_URL` / `MAS_SECRET`). Sequencer and demo fleet are on by default.
+
+Skill→route maps are fixed in code (Lindle + procurement MAS defaults).
 
 ### Procurement orchestrator (in-hub peer)
 
@@ -70,9 +72,7 @@ Path `{params}` come from message data (`tenantId` falls back to adapter default
 
 ### MasHttp
 
-`MasHttp` is a generic skill→`{method,path,query_only}` map. Defaults are procurement-sized (`vote`, `negotiate.*`, `finance.read`, …). Full MAS surface via override:
-
-`MAS_ROUTES_JSON='[{"skills":["vote"],"method":"POST","path":"/decision/vote","query_only":true}]'`
+`MasHttp` is a generic skill→route map. Defaults are procurement-sized (`vote`, `negotiate.*`, `finance.read`, …).
 
 ### Vote
 

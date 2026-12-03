@@ -42,7 +42,7 @@ async fn main() -> Result<()> {
     let orch = OrchestratorConfig::from_env()?;
     if !orch.has_upstream() {
         bail!(
-            "set at least one upstream: AGENTS_SERVICE_URL (+ AGENTS_INTERNAL_SECRET), MAS_BASE_URL, COOP_MCP_URL / LINDLE_MCP_URL, or COOP_PEERS_JSON"
+            "set at least one upstream: AGENTS_SERVICE_URL (+ AGENTS_INTERNAL_SECRET), MAS_BASE_URL, COOP_MCP_URL, or COOP_PEERS_JSON"
         );
     }
     let agents = connect_backends(&orch).await?;

@@ -50,16 +50,3 @@ pub(crate) fn env_flag(var: &str, default: bool) -> bool {
 pub(crate) fn env_or(var: &str, default: &str) -> String {
     env_nonempty(var).unwrap_or_else(|| default.to_string())
 }
-
-pub(crate) fn skills_csv(var: &str, default: &[&str]) -> Vec<String> {
-    env_nonempty(var)
-        .map(|s| {
-            s.split(',')
-                .map(str::trim)
-                .filter(|x| !x.is_empty())
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        })
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| default.iter().map(|s| (*s).to_string()).collect())
-}

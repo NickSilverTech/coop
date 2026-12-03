@@ -34,9 +34,7 @@ impl ProcurementOrchestrator {
         match payload {
             Value::Object(map) => {
                 let mut out = map.clone();
-                for k in [
-                    "sequence", "steps", "data", "dry_run", "on", "event",
-                ] {
+                for k in ["sequence", "steps", "data", "dry_run", "on", "event"] {
                     out.remove(k);
                 }
                 Value::Object(out)

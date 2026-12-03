@@ -1,60 +1,40 @@
-//! Lindle Orleans AgentsHttp + MCP factories.
+//! Lindle AgentsHttp + MCP factories.
 
 use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
-use crate::backends::routes::{routes_from_default, routes_from_json};
-use crate::backends::{env_nonempty, skills_csv, url_secret};
+use crate::backends::routes::{get, post};
+use crate::backends::url_secret;
 use anyhow::Result;
 
-/// Live Lindle Backend.Agents surface → Coop skills.
-/// Paths may include `{tenantId}`, `{insightId}`, `{correlationId}`, `{contractId}`
-/// filled from message data (or `default_tenant_id` for tenantId).
-const DEFAULT_AGENT_ROUTES: &[(&str, &str, bool, &[&str])] = &[
-    (
-        "POST",
-        "/agents/investigate",
-        false,
-        &["investigate.execute"],
-    ),
-    (
-        "GET",
+/// Live Lindle Agents surface → Coop skills.
+/// Path `{params}` filled from message data (`tenantId` falls back to `default_tenant_id`).
+fn default_agent_routes() -> Vec<SkillRoute> {
+    let mut r = Vec::new();
+    r.extend(post("/agents/investigate", &["investigate.execute"]));
+    r.extend(get(
         "/agents/investigate/{tenantId}/{insightId}/{correlationId}",
-        false,
         &["investigate.read"],
-    ),
-    ("POST", "/agents/correlate", false, &["correlate.execute"]),
-    ("POST", "/agents/negotiate", false, &["lindle.negotiate"]),
-    (
-        "POST",
-        "/agents/optimize-portfolio",
-        false,
-        &["portfolio.optimize"],
-    ),
-    ("POST", "/agents/feedback", false, &["feedback.execute"]),
-    (
-        "GET",
+    ));
+    r.extend(post("/agents/correlate", &["correlate.execute"]));
+    r.extend(post("/agents/negotiate", &["lindle.negotiate"]));
+    r.extend(post("/agents/optimize-portfolio", &["portfolio.optimize"]));
+    r.extend(post("/agents/feedback", &["feedback.execute"]));
+    r.extend(get(
         "/agents/tenant-profile/{tenantId}",
-        false,
         &["tenant_profile.read"],
-    ),
-    (
-        "POST",
-        "/agents/contract/request",
-        false,
-        &["contract.request"],
-    ),
-    ("POST", "/agents/contract/draft", false, &["contract.draft"]),
-    ("POST", "/agents/contract/dpa", false, &["contract.dpa"]),
-    (
-        "GET",
+    ));
+    r.extend(post("/agents/contract/request", &["contract.request"]));
+    r.extend(post("/agents/contract/draft", &["contract.draft"]));
+    r.extend(post("/agents/contract/dpa", &["contract.dpa"]));
+    r.extend(get(
         "/agents/contract/{tenantId}/{contractId}",
-        false,
         &["contract.read"],
-    ),
-    ("GET", "/agents/runs", false, &["runs.read"]),
-    // Legacy opaque demo skills (still advertised)
-    ("POST", "/agents/task.execute", false, &["task.execute"]),
-    ("POST", "/agents/task.read", false, &["task.read"]),
-];
+    ));
+    r.extend(get("/agents/runs", &["runs.read"]));
+    // Legacy demo skills
+    r.extend(post("/agents/task.execute", &["task.execute"]));
+    r.extend(post("/agents/task.read", &["task.read"]));
+    r
+}
 
 pub fn lindle_orleans_from_env() -> Result<Option<AgentBackendConfig>> {
     let Some((base_url, auth_secret)) = url_secret("AGENTS_SERVICE_URL", "AGENTS_INTERNAL_SECRET")?
@@ -62,34 +42,7 @@ pub fn lindle_orleans_from_env() -> Result<Option<AgentBackendConfig>> {
         return Ok(None);
     };
 
-    let routes = if let Some(raw) = env_nonempty("AGENTS_ROUTES_JSON") {
-        routes_from_json(&raw, "AGENTS_ROUTES_JSON")?
-    } else {
-        let defaults = routes_from_default(DEFAULT_AGENT_ROUTES);
-        // Optional filter; unknown names become opaque POST /agents/{skill}.
-        match env_nonempty("COOP_AGENTS_SKILLS") {
-            Some(csv) => {
-                let want: Vec<String> = csv
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|x| !x.is_empty())
-                    .map(str::to_string)
-                    .collect();
-                let filtered: Vec<SkillRoute> = defaults
-                    .into_iter()
-                    .filter(|r| want.iter().any(|s| s == &r.skill))
-                    .collect();
-                if filtered.is_empty() {
-                    want.into_iter()
-                        .map(|s| SkillRoute::new(s.clone(), "POST", format!("/agents/{s}"), false))
-                        .collect()
-                } else {
-                    filtered
-                }
-            }
-            None => defaults,
-        }
-    };
+    let routes = default_agent_routes();
     let skills: Vec<String> = routes.iter().map(|r| r.skill.clone()).collect();
 
     Ok(Some(AgentBackendConfig {
@@ -108,11 +61,7 @@ pub fn lindle_orleans_from_env() -> Result<Option<AgentBackendConfig>> {
 }
 
 pub fn lindle_mcp_from_env() -> Result<Option<AgentBackendConfig>> {
-    let pair = match url_secret("COOP_MCP_URL", "MCP_SERVER_SECRET")? {
-        Some(p) => Some(p),
-        None => url_secret("LINDLE_MCP_URL", "MCP_SERVER_SECRET")?,
-    };
-    let Some((base_url, auth_secret)) = pair else {
+    let Some((base_url, auth_secret)) = url_secret("COOP_MCP_URL", "MCP_SERVER_SECRET")? else {
         return Ok(None);
     };
     Ok(Some(AgentBackendConfig {
@@ -123,7 +72,7 @@ pub fn lindle_mcp_from_env() -> Result<Option<AgentBackendConfig>> {
         auth_style: AuthStyle::McpSecret,
         health_path: "/mcp".into(),
         default_tenant_id: "demo-tenant".into(),
-        skills: skills_csv("COOP_MCP_SKILLS", &["task.read"]),
+        skills: vec!["task.read".into()],
         priority: 0,
         required: false,
         routes: vec![],
@@ -136,7 +85,7 @@ mod tests {
 
     #[test]
     fn default_covers_live_lindle_agents() {
-        let r = routes_from_default(DEFAULT_AGENT_ROUTES);
+        let r = default_agent_routes();
         for skill in [
             "investigate.execute",
             "correlate.execute",
