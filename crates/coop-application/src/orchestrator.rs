@@ -31,7 +31,10 @@ impl OrchestratorConfig {
         backends.sort_by_key(|b| b.priority);
 
         let mut fleets = fleets_from_env()?;
-        if fleets.is_empty() && backends.iter().any(|b| b.kind == AgentBackendKind::LocalOrchestrator)
+        if fleets.is_empty()
+            && backends
+                .iter()
+                .any(|b| b.kind == AgentBackendKind::LocalOrchestrator)
         {
             fleets.push(demo_procurement_fleet());
         }

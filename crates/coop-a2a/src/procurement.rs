@@ -1,20 +1,12 @@
-//! In-hub `procurement-orchestrator` — runs a caller-supplied hop list against siblings.
+//! In-hub `procurement-orchestrator` — event-driven journey stages + optional hop inject.
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Part,
 };
 use anyhow::{bail, Result};
-use coop_application::AgentBackendConfig;
+use coop_application::{resolve_sequence, AgentBackendConfig, SequenceHop};
 use serde_json::{json, Value};
-
-#[derive(Clone, Debug)]
-struct Hop {
-    id: String,
-    target_agent: String,
-    skill: String,
-    human_gate: bool,
-}
 
 pub struct ProcurementOrchestrator {
     cfg: AgentBackendConfig,
@@ -26,47 +18,8 @@ impl ProcurementOrchestrator {
         Self { cfg, siblings }
     }
 
-    fn parse_sequence(payload: &Value) -> Result<Vec<Hop>> {
-        let Some(arr) = payload.get("sequence").and_then(|v| v.as_array()) else {
-            bail!("procurement.sequence requires message.data.sequence[]");
-        };
-        let mut out = Vec::new();
-        for (i, row) in arr.iter().enumerate() {
-            let id = row
-                .get("id")
-                .and_then(|v| v.as_str())
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("step.{}", i + 1));
-            let target = row
-                .get("target_agent")
-                .or_else(|| row.get("target"))
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow::anyhow!("sequence[{i}] missing target_agent"))?
-                .to_string();
-            let skill = row
-                .get("skill")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow::anyhow!("sequence[{i}] missing skill"))?
-                .to_string();
-            let human_gate = row
-                .get("human_gate")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            out.push(Hop {
-                id,
-                target_agent: target,
-                skill,
-                human_gate,
-            });
-        }
-        if out.is_empty() {
-            bail!("sequence[] is empty");
-        }
-        Ok(out)
-    }
-
     /// Body for a hop: `steps.{id|skill}` override, else `data`, else payload minus controls.
-    fn hop_data(payload: &Value, hop: &Hop) -> Value {
+    fn hop_data(payload: &Value, hop: &SequenceHop) -> Value {
         if let Some(steps) = payload.get("steps") {
             if let Some(by_id) = steps.get(&hop.id) {
                 return by_id.clone();
@@ -81,7 +34,9 @@ impl ProcurementOrchestrator {
         match payload {
             Value::Object(map) => {
                 let mut out = map.clone();
-                for k in ["sequence", "steps", "data", "dry_run"] {
+                for k in [
+                    "sequence", "steps", "data", "dry_run", "on", "event",
+                ] {
                     out.remove(k);
                 }
                 Value::Object(out)
@@ -90,7 +45,7 @@ impl ProcurementOrchestrator {
         }
     }
 
-    fn child_request(parent: &JsonRpcRequest, hop: &Hop, data: Value) -> JsonRpcRequest {
+    fn child_request(parent: &JsonRpcRequest, hop: &SequenceHop, data: Value) -> JsonRpcRequest {
         let mut params = parent.params.clone();
         if let Some(obj) = params.as_object_mut() {
             obj.insert("skill".into(), json!(hop.skill));
@@ -115,7 +70,7 @@ impl ProcurementOrchestrator {
         let payload = message_from_params(&req.params)
             .data_value()
             .unwrap_or_else(|| json!({}));
-        let hops = Self::parse_sequence(&payload)?;
+        let resolved = resolve_sequence(&payload)?;
         let dry_run = payload
             .get("dry_run")
             .and_then(|v| v.as_bool())
@@ -125,19 +80,27 @@ impl ProcurementOrchestrator {
         let mut awaiting_human = None;
         let mut failed = false;
 
-        for hop in &hops {
+        for hop in &resolved.hops {
             if hop.human_gate {
                 let status = if dry_run {
                     "planned_human_gate"
                 } else {
                     "awaiting_human"
                 };
+                let message = match &resolved.next {
+                    Some(next) => format!(
+                        "Human gate — after approval call again with on:{next} (or inject sequence[])"
+                    ),
+                    None => {
+                        "Human gate — re-call with a shorter sequence[] after approval".into()
+                    }
+                };
                 results.push(json!({
                     "id": hop.id,
                     "target_agent": hop.target_agent,
                     "skill": hop.skill,
                     "status": status,
-                    "message": "Human gate — re-call with a shorter sequence[] after approval",
+                    "message": message,
                 }));
                 if !dry_run {
                     awaiting_human = Some(hop.id.clone());
@@ -157,10 +120,7 @@ impl ProcurementOrchestrator {
                 continue;
             }
 
-            let agent = match self
-                .siblings
-                .resolve(Some(&hop.target_agent), &hop.skill)
-            {
+            let agent = match self.siblings.resolve(Some(&hop.target_agent), &hop.skill) {
                 Ok(a) => a,
                 Err(e) => {
                     results.push(json!({
@@ -201,6 +161,8 @@ impl ProcurementOrchestrator {
 
         Ok(json!({
             "orchestrator": self.cfg.id,
+            "on": resolved.on,
+            "next": resolved.next,
             "dry_run": dry_run,
             "ok": !failed && awaiting_human.is_none(),
             "awaiting_human": awaiting_human,
@@ -326,7 +288,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dry_run_flow2_example() {
+    async fn dry_run_contract_draft_event() {
         let siblings = AgentRegistry::new(vec![Arc::new(NoopBackend {
             cfg: stub_cfg(
                 "agents-http",
@@ -341,12 +303,7 @@ mod tests {
                 "skill": "procurement.sequence",
                 "message": {"role":"user","parts":[{"kind":"data","data":{
                     "dry_run": true,
-                    "sequence": [
-                        {"id":"1","target_agent":"agents-http","skill":"contract.request"},
-                        {"id":"2","target_agent":"agents-http","skill":"contract.draft"},
-                        {"id":"3","target_agent":"agents-http","skill":"contract.dpa"},
-                        {"id":"4","skill":"human.review_drafts","target_agent":"human","human_gate":true}
-                    ]
+                    "on": "contract.pipeline.draft"
                 }}]}
             }),
         };
@@ -354,7 +311,10 @@ mod tests {
             .dispatch_skill("procurement.sequence", &req)
             .await
             .unwrap();
-        let hops = resp.result.unwrap().pointer("/artifact/data/hops").unwrap().clone();
+        let data = resp.result.unwrap()["artifact"]["data"].clone();
+        assert_eq!(data["on"], "contract.pipeline.draft");
+        assert_eq!(data["next"], "contract.pipeline.negotiate");
+        let hops = &data["hops"];
         assert_eq!(hops.as_array().unwrap().len(), 4);
         assert_eq!(hops[3]["status"], "planned_human_gate");
     }
@@ -387,7 +347,12 @@ mod tests {
             .dispatch_skill("procurement.sequence", &req)
             .await
             .unwrap();
-        let hops = resp.result.unwrap().pointer("/artifact/data/hops").unwrap().clone();
+        let hops = resp
+            .result
+            .unwrap()
+            .pointer("/artifact/data/hops")
+            .unwrap()
+            .clone();
         assert_eq!(hops[0]["status"], "ok");
         assert_eq!(hops[1]["status"], "ok");
     }

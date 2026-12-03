@@ -15,18 +15,25 @@ Quick procurement demo: `AGENTS_SERVICE_URL` + `AGENTS_INTERNAL_SECRET` (+ optio
 
 ### Procurement orchestrator (in-hub peer)
 
-Registered as `target_agent=procurement-orchestrator`. **One skill:** `procurement.sequence` — runs caller-supplied hops against siblings. No hardcoded Flow 1/2 tables in Coop.
+Registered as `target_agent=procurement-orchestrator`. **One skill:** `procurement.sequence` — runs the journeys already defined in [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md).
 
 | Field | Role |
 |-------|------|
-| `sequence[]` | Required: `{id?, target_agent, skill, human_gate?}` |
-| `dry_run` | Plan only (no upstream calls) |
+| `on` | `capability.journey` · `contract.pipeline.draft` · `contract.pipeline.negotiate` · `contract.pipeline.close` |
+| `sequence[]` | Inject hops after a stage, or full custom if `on` omitted |
+| `dry_run` | Plan only |
 | `data` / `steps.{id\|skill}` | Shared or per-hop payload |
 
-Human gate (`human_gate: true`) **stops** the run (`awaiting_human`). After approval, call again with a **shorter** `sequence[]` (remaining hops only).
+```text
+capability.journey              → Discover → Analyze → Decide → Negotiate → Act → Audit
+contract.pipeline.draft         → request → draft → dpa → «review_drafts»
+        └─ next ──────────────► contract.pipeline.negotiate → … → «approve_terms»
+        └─ next ──────────────► contract.pipeline.close → votes → «legal» → «signature»
+```
+
+Hop tables match the TODO doc (including `clutch.read` on discover). Human gate → response `next`; continue with that `on`.
 
 ```bash
-# Flow 2a draft — dry run
 curl -s -X POST http://127.0.0.1:7090/a2a \
   -H 'Authorization: Bearer agent-a-demo-key' \
   -H 'Content-Type: application/json' \
@@ -35,17 +42,11 @@ curl -s -X POST http://127.0.0.1:7090/a2a \
     "target_agent":"procurement-orchestrator",
     "message":{"role":"user","parts":[{"kind":"data","data":{
       "dry_run":true,
-      "sequence":[
-        {"id":"1","target_agent":"agents-http","skill":"contract.request"},
-        {"id":"2","target_agent":"agents-http","skill":"contract.draft"},
-        {"id":"3","target_agent":"agents-http","skill":"contract.dpa"},
-        {"id":"4","target_agent":"human","skill":"human.review_drafts","human_gate":true}
-      ]
+      "on":"contract.pipeline.draft",
+      "data":{"counterpartyA":"BuyerCo","counterpartyB":"VendorCo"}
     }}]}
   }}'
 ```
-
-Example sequences: [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md).
 
 ### AgentsHttp (Lindle) — default skills
 
