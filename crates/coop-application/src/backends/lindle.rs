@@ -1,8 +1,8 @@
 //! Lindle AgentsHttp + MCP factories.
 
 use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
-use crate::backends::routes::{filter_skills, get, post, routes_from_json};
-use crate::backends::{env_nonempty, skills_csv, url_secret};
+use crate::backends::routes::{get, post};
+use crate::backends::url_secret;
 use anyhow::Result;
 
 /// Live Lindle Agents surface → Coop skills.
@@ -42,15 +42,7 @@ pub fn lindle_orleans_from_env() -> Result<Option<AgentBackendConfig>> {
         return Ok(None);
     };
 
-    let routes = if let Some(raw) = env_nonempty("AGENTS_ROUTES_JSON") {
-        routes_from_json(&raw, "AGENTS_ROUTES_JSON")?
-    } else {
-        let defaults = default_agent_routes();
-        match env_nonempty("COOP_AGENTS_SKILLS") {
-            Some(csv) => filter_skills(defaults, &csv),
-            None => defaults,
-        }
-    };
+    let routes = default_agent_routes();
     let skills: Vec<String> = routes.iter().map(|r| r.skill.clone()).collect();
 
     Ok(Some(AgentBackendConfig {
@@ -69,11 +61,7 @@ pub fn lindle_orleans_from_env() -> Result<Option<AgentBackendConfig>> {
 }
 
 pub fn lindle_mcp_from_env() -> Result<Option<AgentBackendConfig>> {
-    let pair = match url_secret("COOP_MCP_URL", "MCP_SERVER_SECRET")? {
-        Some(p) => Some(p),
-        None => url_secret("LINDLE_MCP_URL", "MCP_SERVER_SECRET")?,
-    };
-    let Some((base_url, auth_secret)) = pair else {
+    let Some((base_url, auth_secret)) = url_secret("COOP_MCP_URL", "MCP_SERVER_SECRET")? else {
         return Ok(None);
     };
     Ok(Some(AgentBackendConfig {
@@ -84,7 +72,7 @@ pub fn lindle_mcp_from_env() -> Result<Option<AgentBackendConfig>> {
         auth_style: AuthStyle::McpSecret,
         health_path: "/mcp".into(),
         default_tenant_id: "demo-tenant".into(),
-        skills: skills_csv("COOP_MCP_SKILLS", &["task.read"]),
+        skills: vec!["task.read".into()],
         priority: 0,
         required: false,
         routes: vec![],

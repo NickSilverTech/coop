@@ -10,20 +10,17 @@ Foreign A2A agent  --A2A-->  coop-gateway  --+--> AgentsHttp / MCP / peers / MAS
 
 | Variable | Required | Role |
 |----------|----------|------|
-| `AGENTS_SERVICE_URL` | for AgentsHttp | Upstream base URL |
-| `AGENTS_INTERNAL_SECRET` | with URL | Upstream secret |
-| `COOP_AGENTS_SKILLS` | optional | Default `task.execute,task.read` |
-| `COOP_MCP_URL` / `LINDLE_MCP_URL` | optional | MCP URL |
-| `MCP_SERVER_SECRET` | with MCP | MCP secret |
-| `COOP_MCP_SKILLS` | optional | Default `task.read` |
+| `AGENTS_SERVICE_URL` | for AgentsHttp | Lindle Agents base URL |
+| `AGENTS_INTERNAL_SECRET` | with URL | Lindle secret |
+| `COOP_MCP_URL` | optional | MCP base URL |
+| `MCP_SERVER_SECRET` | with MCP URL | MCP secret |
 | `COOP_PEERS_JSON` | optional | A2A peer adapters |
-| `MAS_BASE_URL` | for MultiAgentSystem | FastAPI base URL |
-| `MAS_SECRET` | optional | Bearer to MAS (default `mas-local`) |
-| `MAS_AGENTS_JSON` | optional | Override default MAS adapters |
+| `MAS_BASE_URL` | optional | MAS FastAPI base URL |
+| `MAS_SECRET` | with MAS URL | Bearer to MAS |
 | `COOP_OIDC_*` | optional | JWT AuthN |
 | `COOP_MTLS_PROXY_HEADERS` | optional | mTLS proxy headers |
 
-Default MAS adapters when `MAS_BASE_URL` is set: every public FastAPI route (catalog, analysis, LinkedIn/Reddit/Clutch, decision, GenAI). Override with `MAS_AGENTS_JSON`.
+Skill→route maps are fixed in code (Lindle + procurement MAS defaults).
 
 POST endpoints that take FastAPI `Query` params (e.g. `groupChat`, `vote`) accept the same fields in message `data` (also as query string). Optional split: `{"$query":{…},"$body":{…}}`.
 

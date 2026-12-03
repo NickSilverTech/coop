@@ -38,7 +38,7 @@ pub async fn connect_backends(orch: &OrchestratorConfig) -> Result<AgentRegistry
 
     if connected.is_empty() {
         bail!(
-            "no agents connected — set AGENTS_SERVICE_URL, COOP_MCP_URL / LINDLE_MCP_URL, COOP_PEERS_JSON, and/or MAS_BASE_URL"
+            "no agents connected — set AGENTS_SERVICE_URL, COOP_MCP_URL, COOP_PEERS_JSON, and/or MAS_BASE_URL"
         );
     }
     Ok(AgentRegistry::new(connected))

@@ -30,33 +30,3 @@ pub(crate) fn env_nonempty(var: &str) -> Option<String> {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
-
-/// `1`/`true`/`yes`/`on` → true; `0`/`false`/`no`/`off` → false; unset → `default`.
-#[allow(dead_code)]
-pub(crate) fn env_flag(var: &str, default: bool) -> bool {
-    match std::env::var(var) {
-        Ok(v) => match v.trim().to_ascii_lowercase().as_str() {
-            "1" | "true" | "yes" | "on" => true,
-            "0" | "false" | "no" | "off" => false,
-            _ => default,
-        },
-        Err(_) => default,
-    }
-}
-
-pub(crate) fn env_or(var: &str, default: &str) -> String {
-    env_nonempty(var).unwrap_or_else(|| default.to_string())
-}
-
-pub(crate) fn skills_csv(var: &str, default: &[&str]) -> Vec<String> {
-    env_nonempty(var)
-        .map(|s| {
-            s.split(',')
-                .map(str::trim)
-                .filter(|x| !x.is_empty())
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        })
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| default.iter().map(|s| (*s).to_string()).collect())
-}

@@ -1,11 +1,10 @@
-//! MAS FastAPI skill→route factory (`MAS_BASE_URL`).
+//! MAS FastAPI skill→route factory (`MAS_BASE_URL` + `MAS_SECRET`).
 
 use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
-use crate::backends::routes::{get, post, post_query, routes_from_json};
-use crate::backends::{env_nonempty, env_or};
+use crate::backends::routes::{get, post, post_query};
+use crate::backends::url_secret;
 use anyhow::Result;
 
-/// Procurement defaults. Full surface → `MAS_ROUTES_JSON`.
 fn default_routes() -> Vec<SkillRoute> {
     let mut r = Vec::new();
     r.extend(get("/analysis/getAgents", &["agents.read"]));
@@ -18,24 +17,20 @@ fn default_routes() -> Vec<SkillRoute> {
     r
 }
 
-/// One `mas` adapter: skill → HTTP route. Override with `MAS_ROUTES_JSON`.
+/// One `mas` adapter with the fixed procurement route map.
 pub fn mas_from_env() -> Result<Vec<AgentBackendConfig>> {
-    let Some(base_url) = env_nonempty("MAS_BASE_URL") else {
+    let Some((base_url, auth_secret)) = url_secret("MAS_BASE_URL", "MAS_SECRET")? else {
         return Ok(Vec::new());
     };
-    let base_url = base_url.trim_end_matches('/').to_string();
 
-    let routes = match env_nonempty("MAS_ROUTES_JSON") {
-        Some(raw) => routes_from_json(&raw, "MAS_ROUTES_JSON")?,
-        None => default_routes(),
-    };
+    let routes = default_routes();
     let skills: Vec<String> = routes.iter().map(|r| r.skill.clone()).collect();
 
     Ok(vec![AgentBackendConfig {
-        id: env_or("MAS_AGENT_ID", "mas"),
+        id: "mas".into(),
         kind: AgentBackendKind::MasHttp,
         base_url,
-        auth_secret: env_or("MAS_SECRET", "mas-local"),
+        auth_secret,
         auth_style: AuthStyle::Bearer,
         health_path: "/docs".into(),
         default_tenant_id: "demo-tenant".into(),
