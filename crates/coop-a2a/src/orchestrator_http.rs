@@ -42,7 +42,7 @@ pub async fn connect_backends(orch: &OrchestratorConfig) -> Result<AgentRegistry
         }
     }
 
-    // In-hub orchestrator talks to sibling agents only (clear sequence, no domain logic).
+    // In-hub orchestrator: journey stages → sibling hops (no RFQ/contract aggregates).
     for cfg in orchestrators {
         let siblings = AgentRegistry::new(connected.clone());
         let orch_agent = Arc::new(ProcurementOrchestrator::new(cfg.clone(), siblings));

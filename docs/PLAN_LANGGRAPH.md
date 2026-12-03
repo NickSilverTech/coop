@@ -5,7 +5,7 @@
 
 ## Why LangGraph here
 
-Lindle `ContractGrain` already drafts MSA/DPA from a **data package** (records, bytes, categories, parties) via templates and volume bands. That is enough to prove Coop Flow 2 wiring.
+Lindle `ContractGrain` already drafts MSA/DPA from a **data package** (records, bytes, categories, parties) via templates and volume bands. That is enough to prove Coop `contract.pipeline.draft` wiring.
 
 LangGraph is for when templates are not enough:
 

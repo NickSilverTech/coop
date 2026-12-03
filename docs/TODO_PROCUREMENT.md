@@ -9,11 +9,11 @@ No RFQ/INS payloads in Coop; Fleet is roster only; contract counterparties stay 
 |-------|------|
 | Hub | Auth + route `/a2a` |
 | Fleet `procurement` | Who speaks (`agent`) vs who is called (`system`) |
-| `procurement.sequence` | Demo multi-hop |
+| `procurement.sequence` | Demo multi-hop via domain events (`on`) |
+| Journeys | Capability journey + contract pipeline ([`journey.rs`](../crates/coop-application/src/journey.rs)) |
 | Temporal | Starts fleet runs + durable gates ([PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md)) |
-| Flow 1 + Flow 2 | Both through the **same** fleet |
 
-**Register adapters + identity + fleet → then sequence (or Temporal.start).**
+**Register adapters + identity + fleet → then `on` event (or Temporal.start).**
 
 ## Main use case — fully automate the Lindle Enterprise Pilot
 
@@ -34,7 +34,7 @@ flowchart TB
     P5[5 Conversion optional]
   end
   P0 --> P1 --> P2 --> P3 --> P4 --> P5
-  P2 -. contract action loop .-> CF[Flow 2]
+  P2 -. contract action loop .-> CF[contract.pipeline]
   CF --> P3
 ```
 
@@ -42,8 +42,8 @@ flowchart TB
 |-------------|-------------------|
 | **0 Kickoff** | Orchestrator → principals; optional `tenant_profile.read` |
 | **1 Access & connect** | Ingest confirmations as A2A tasks (Lindle owns connectors) |
-| **2 First signals** | `investigate.*` / `correlate.*` / `runs.read` + MAS `vote` |
-| **3 Deepening** | **Flow 2** + `lindle.negotiate` / `portfolio.optimize` / `feedback.execute` |
+| **2 First signals** | `capability.journey` (investigate / correlate / vote / …) |
+| **3 Deepening** | `contract.pipeline.*` + `lindle.negotiate` / `portfolio.optimize` / `feedback.execute` |
 | **4 Executive readout** | MAS `raport.consult` + Lindle persist artifact |
 | **5 Conversion** | Same hub; promote scopes |
 
@@ -66,7 +66,7 @@ Two adapters. Skills are opaque strings; no domain crates in Coop.
 | **Runs** | Live | `runs.read` | `GET /agents/runs` |
 | Legacy | Demo | `task.execute` · `task.read` | opaque `/agents/task.*` |
 
-Override: `AGENTS_ROUTES_JSON`. Filter: `COOP_AGENTS_SKILLS`.
+Skill→route maps are fixed in code (`backends/lindle.rs`).
 
 **Not on Coop yet (Lindle stubs / planned):** Prioritization, Recommendation, Forecasting, Invoice — add when grains expose HTTP.
 
@@ -78,7 +78,7 @@ Override: `AGENTS_ROUTES_JSON`. Filter: `COOP_AGENTS_SKILLS`.
 | Decide | `vote`, `group_chat.execute` |
 | Negotiate / risk | `negotiate.execute`, `negotiate.read` |
 
-Extra MAS routes (linkedin, youtube, …): `MAS_ROUTES_JSON`.
+Defaults fixed in `backends/mas.rs` (procurement-sized).
 
 ```mermaid
 flowchart LR
@@ -107,10 +107,10 @@ flowchart LR
 
 ### `target_agent=procurement-orchestrator` — in-hub peer
 
-**One skill:** `procurement.sequence` — caller passes `sequence[{target_agent, skill, human_gate?}]`.  
+**One skill:** `procurement.sequence` — open a stage with `on` (or inject custom `sequence[]`).  
 Enable: default on · disable `COOP_PROCUREMENT_ORCHESTRATOR=0`. See [ORCHESTRATOR.md](./ORCHESTRATOR.md).
 
-**Rule:** orchestrator never embeds RFQ/INS types — only runs opaque hops. Flow recipes live in docs (below), not in Rust.
+**Rule:** orchestrator never embeds RFQ/INS types — only opaque hops. Recipes live in [`journey.rs`](../crates/coop-application/src/journey.rs).
 
 ### Fleet domain
 
@@ -138,15 +138,15 @@ flowchart LR
 
 ```text
 0–1  Register: agents-http + mas + keys + fleet "procurement"
-2    Flow 1 hops → first signals (investigate / correlate / vote)
-3    Insight → contract action → Flow 2a (MSA+DPA) → human review
-     → Flow 2b (negotiate / risk / compliance / legal / signature)
+2    on: capability.journey → first signals
+3    Insight → on: contract.pipeline.draft → human review
+     → on: contract.pipeline.negotiate → on: contract.pipeline.close
 4    Readout via mas raport + Lindle persist
 ```
 
-## Flow 1 — Capability journey (with real skills)
+## Capability journey
 
-Building blocks via `procurement.sequence` (or Temporal) during phases 0–4. Same fleet as Flow 2.
+Building blocks via `procurement.sequence` + `on: capability.journey` (or Temporal) during phases 0–4. Same fleet as the contract pipeline.
 
 ```mermaid
 flowchart TB
@@ -174,7 +174,7 @@ flowchart TB
 | 5. Act | `contract.request` / `contract.draft`, `feedback.execute` | — |
 | 6. Audit | `runs.read`, `investigate.read`, `contract.read` | — |
 
-**How Coop talks to each agent (Flow 1):**
+**Hop table** (also in [`journey.rs`](../crates/coop-application/src/journey.rs)):
 
 | Hop id | `target_agent` | Skill |
 |--------|----------------|-------|
@@ -188,32 +188,29 @@ flowchart TB
 | `5.act.contract_request` | `agents-http` | `contract.request` |
 | `6.audit.runs` | `agents-http` | `runs.read` |
 
-Invoke: `skill=procurement.sequence` with the hop table as `sequence[]` (optional `dry_run:true`).
+```json
+{ "on": "capability.journey", "dry_run": true, "data": {} }
+```
 
 ---
 
-## Flow 2 — Contract pipeline (Journey to Autonomy · Stage 02)
+## Contract pipeline (Journey to Autonomy · Stage 02)
 
-Two phases as **documented sequences** (not Coop presets). Drafts from data; DPA first-class. Human gates stop the run — after approval, send the **next** sequence only.
+Three stages as domain events. Drafts from data; DPA first-class. Human gates stop the run — response includes `next`.
 
-### Flow 2a — draft
+### `contract.pipeline.draft`
 
 ```mermaid
 flowchart LR
   R[contract.request] --> M[contract.draft]
   M --> D[contract.dpa]
   D --> H1{{human.review_drafts}}
-  H1 -. next call .-> N[Flow 2b sequence]
+  H1 -. next .-> N[contract.pipeline.negotiate]
 ```
 
 ```json
 {
-  "sequence": [
-    {"id": "1", "target_agent": "agents-http", "skill": "contract.request"},
-    {"id": "2", "target_agent": "agents-http", "skill": "contract.draft"},
-    {"id": "3", "target_agent": "agents-http", "skill": "contract.dpa"},
-    {"id": "4", "target_agent": "human", "skill": "human.review_drafts", "human_gate": true}
-  ],
+  "on": "contract.pipeline.draft",
   "data": {
     "recordCount": 50000,
     "dataBytes": 12000000,
@@ -225,30 +222,21 @@ flowchart LR
 }
 ```
 
-### Flow 2b — negotiate (after drafts approved)
+### `contract.pipeline.negotiate` (after drafts approved)
 
 ```json
-{
-  "sequence": [
-    {"id": "1", "target_agent": "mas", "skill": "negotiate.execute"},
-    {"id": "2", "target_agent": "agents-http", "skill": "lindle.negotiate"},
-    {"id": "3", "target_agent": "human", "skill": "human.approve_terms", "human_gate": true}
-  ]
-}
+{ "on": "contract.pipeline.negotiate" }
 ```
 
-Then risk/compliance + closing gates as further short sequences:
+Hops: `negotiate.execute` → `lindle.negotiate` → «approve_terms» → `next: contract.pipeline.close`.
+
+### `contract.pipeline.close`
 
 ```json
-{
-  "sequence": [
-    {"id": "1", "target_agent": "mas", "skill": "vote"},
-    {"id": "2", "target_agent": "mas", "skill": "vote"},
-    {"id": "3", "target_agent": "human", "skill": "human.legal_approval", "human_gate": true},
-    {"id": "4", "target_agent": "human", "skill": "human.signature", "human_gate": true}
-  ]
-}
+{ "on": "contract.pipeline.close" }
 ```
+
+Hops: risk/compliance `vote` → «legal» → «signature».
 
 **Lindle Contract Agent:** drafts MSA/DPA from data. Endpoints: `POST /agents/contract/request|draft|dpa`.
 
@@ -257,7 +245,7 @@ Then risk/compliance + closing gates as further short sequences:
 | Tool | Where | Doc |
 |------|-------|-----|
 | In-hub orchestrator | Demos now | this file + [ORCHESTRATOR.md](./ORCHESTRATOR.md) |
-| **Temporal** | **Starts fleets**; durable Flow 2 + human gates (worker → Coop) | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) · [FLEET.md](./FLEET.md) |
+| **Temporal** | **Starts fleets**; durable contract pipeline + human gates | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) · [FLEET.md](./FLEET.md) |
 | **LangGraph** | Inside Lindle/MAS hops (MSA/DPA/negotiate brains) | [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) |
 
 Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside `coop-gateway`.
@@ -272,33 +260,33 @@ Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside 
 |---|------|-----------|
 | 0.1 | AgentsHttp skill→route catalog for all live Lindle agents + Contract | Skills appear on Agent Card when `AGENTS_SERVICE_URL` set |
 | 0.2 | MasHttp procurement defaults | `vote` / `negotiate.execute` still work |
-| 0.3 | In-hub `procurement-orchestrator` with `procurement.sequence` only | Dry-run / live hops from caller `sequence[]` |
+| 0.3 | In-hub `procurement-orchestrator` + journey `on` events | Dry-run `capability.journey` / `contract.pipeline.*` |
 | 0.4 | Docs: ORCHESTRATOR + this file list skills | — |
 
-### SP-1 — Auth principals for Flow 2
+### SP-1 — Auth principals for contract pipeline
 
 | # | Task | Done when |
 |---|------|-----------|
 | 1.1 | Demo principals `agent-a` / `agent-b` with distinct `tenant_id` | Two API keys; scopes allow contract + negotiate |
 | 1.2 | Scope matrix: A may `contract.request`; B may `contract.draft`; both may MAS negotiate/vote | Unauthorized side gets 403 |
-| 1.3 | Pilot orchestrator principal (Service/Operator) for Flow 1 sequencing | Can call both adapters |
+| 1.3 | Pilot orchestrator principal (Service/Operator) for capability journey | Can call both adapters |
 
-### SP-2 — Flow 2 Stage 02 demo script
+### SP-2 — Contract pipeline Stage 02 demo
 
 | # | Task | Done when |
 |---|------|-----------|
-| 2.1 | Script/curl: A `contract.request` → B `contract.draft` via Coop | Round-trip JSON with `contractId` |
-| 2.2 | Append MAS `negotiate.execute` with both sides’ terms in message data | Artifact returned |
+| 2.1 | `on: contract.pipeline.draft` live (no `dry_run`) | Round-trip JSON with `contractId` |
+| 2.2 | Continue `on: contract.pipeline.negotiate` after review | Artifact returned |
 | 2.3 | Optional `lindle.negotiate` briefing for buyer tenant | Briefing JSON |
-| 2.4 | Risk + compliance via `vote` (or `chat.execute`) | Two MAS hops |
+| 2.4 | `on: contract.pipeline.close` risk/compliance votes | Two MAS hops |
 | 2.5 | Stop before legal/signature (or stub record) | Documented cutoff |
 
-### SP-3 — Flow 1 pilot slice (phases 2→4)
+### SP-3 — Capability journey pilot slice (phases 2→4)
 
 | # | Task | Done when |
 |---|------|-----------|
-| 3.1 | Phase 2: `investigate.execute` + `correlate.execute` + optional MAS `vote` | Top insights ranked |
-| 3.2 | Phase 3: one insight → enter Flow 2 (SP-2) | Savings-log style artifact |
+| 3.1 | Phase 2: `on: capability.journey` (or subset inject) | Top insights ranked |
+| 3.2 | Phase 3: one insight → enter contract pipeline (SP-2) | Savings-log style artifact |
 | 3.3 | Phase 3 extras: `portfolio.optimize` / `feedback.execute` as needed | Optional |
 | 3.4 | Phase 4: MAS `raport.consult` + Lindle persist stub | Readout package |
 
@@ -333,12 +321,12 @@ Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside 
 ## Checklist (rollup)
 
 - [x] Register all **existing** Lindle agents on Coop `agents-http` (+ Contract stub)
-- [x] Document Flow 1 / Flow 2 with concrete skills
-- [x] Register in-hub peer `procurement-orchestrator` (`procurement.sequence` only)
+- [x] Document capability journey + contract pipeline with concrete skills
+- [x] Register in-hub peer + `on` journey events in `journey.rs`
 - [x] Fleet domain (agent / system) + `GET /fleets` — [FLEET.md](./FLEET.md)
 - [ ] SP-1 principals A/B (+ per-hop auth if orchestrator must switch principals)
-- [ ] SP-2 Flow 2 live demo (orchestrator without `dry_run`, real Lindle + MAS)
-- [ ] SP-3 Flow 1 pilot slice live
+- [ ] SP-2 Contract pipeline live demo (no `dry_run`, real Lindle + MAS)
+- [ ] SP-3 Capability journey pilot slice live
 - [ ] SP-4 Contract Agent beyond stub
 - [ ] SP-5 hardening / Langfuse
 - [ ] [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) (T1–T6)

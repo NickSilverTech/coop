@@ -101,7 +101,7 @@ flowchart LR
 
 **Demo today**
 
-`POST /a2a` → `procurement.sequence` + `sequence[]` → hops to `agents-http` / `mas` → stop on `human_gate` → caller continues with a shorter sequence.
+`POST /a2a` → `procurement.sequence` + `on` (domain event) → stage hops to `agents-http` / `mas` → stop on human gate → response `next` → caller continues with that event (or inject `sequence[]`).
 
 **Production (planned)**
 
@@ -109,20 +109,23 @@ flowchart LR
 
 ---
 
-## Two workflows — one fleet
+## Two journeys — one fleet
 
 Fleet **`procurement`**: speakers `agent-a` / `agent-b`; systems `procurement-orchestrator`, `agents-http`, `mas`.
 
-| Workflow | Job | Main hops |
-|----------|-----|-----------|
-| **Flow 1** — capability | Pilot discover → analyze → decide → act → audit | MAS + Lindle investigate/correlate/… |
-| **Flow 2** — contract | Data → MSA + DPA → gates → negotiate → risk/compliance → legal/signature | Lindle `contract.*` then MAS |
+Recipes in [`journey.rs`](../crates/coop-application/src/journey.rs) (DDD stages, EDA handoffs). Coop does **not** own RFQ/contract aggregates.
+
+| Journey | `on` event | Job |
+|---------|------------|-----|
+| **Capability journey** | `capability.journey` | Discover → analyze → decide → negotiate → act → audit |
+| **Contract pipeline** | `contract.pipeline.draft` → `.negotiate` → `.close` | MSA/DPA → gates → negotiate → votes → legal/signature |
 
 ```text
-Register → Flow 1 (signals)
+Register → capability.journey (signals)
         → insight needs contract
-        → Flow 2a draft → human review
-        → Flow 2b negotiate → … → signature
+        → contract.pipeline.draft → human review
+        → contract.pipeline.negotiate → …
+        → contract.pipeline.close → signature
         → readout
 ```
 
@@ -150,7 +153,7 @@ Protocol is **A2A-inspired** (card + JSON-RPC skills), not an external A2A SDK d
 | [ENV.md](./ENV.md) | **Necessary vs optional env vars** |
 | [ORCHESTRATOR.md](./ORCHESTRATOR.md) | Skill tables, curl |
 | [FLEET.md](./FLEET.md) | Roster model |
-| [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot + Flow 1/2 JSON sequences |
+| [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot + capability / contract pipeline |
 | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) | Durable fleet starts + gates |
 | [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) | Hop-level reasoning |
 | [A2A_AUTH_AND_FLOW.md](./A2A_AUTH_AND_FLOW.md) | Auth hop detail |

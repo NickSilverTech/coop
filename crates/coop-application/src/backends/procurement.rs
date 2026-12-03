@@ -1,7 +1,7 @@
 //! In-hub `procurement-orchestrator` peer config.
 
 use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle};
-use crate::backends::{env_flag, env_or};
+use crate::backends::env_flag;
 use anyhow::Result;
 
 /// On by default (`COOP_PROCUREMENT_ORCHESTRATOR=0` to disable).
@@ -11,10 +11,7 @@ pub fn procurement_orchestrator_from_env() -> Result<Option<AgentBackendConfig>>
     }
 
     Ok(Some(AgentBackendConfig {
-        id: env_or(
-            "COOP_PROCUREMENT_ORCHESTRATOR_ID",
-            "procurement-orchestrator",
-        ),
+        id: "procurement-orchestrator".into(),
         kind: AgentBackendKind::LocalOrchestrator,
         base_url: "local://procurement-orchestrator".into(),
         auth_secret: String::new(),
@@ -37,6 +34,6 @@ mod tests {
         let cfg = procurement_orchestrator_from_env().unwrap().unwrap();
         assert_eq!(cfg.id, "procurement-orchestrator");
         assert!(cfg.supports("procurement.sequence"));
-        assert!(!cfg.supports("procurement.flow2"));
+        assert!(!cfg.supports("capability.journey"));
     }
 }

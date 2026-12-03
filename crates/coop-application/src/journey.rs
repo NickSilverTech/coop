@@ -1,11 +1,11 @@
-//! Procurement journeys from [TODO_PROCUREMENT](../../../docs/TODO_PROCUREMENT.md).
+//! Procurement journeys — DDD stages opened by domain events (EDA).
 //!
-//! Two documented paths (not “Flow 1 / Flow 2” labels):
+//! Source of truth for hop tables: [TODO_PROCUREMENT.md](../../docs/TODO_PROCUREMENT.md).
 //!
-//! 1. **Capability journey** — Discover → Analyze → Decide → Negotiate → Act → Audit  
-//! 2. **Contract pipeline** — draft → negotiate → close (human gates between stages)
+//! 1. **Capability journey** (`capability.journey`)  
+//! 2. **Contract pipeline** (`contract.pipeline.draft` → `.negotiate` → `.close`)  
 //!
-//! Coop only choreographs opaque hops; no RFQ/contract aggregates here.
+//! Coop only choreographs opaque commands (hops); no RFQ/contract aggregates.
 //!
 //! ```text
 //! on capability.journey          → full capability hop table

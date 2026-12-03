@@ -5,7 +5,7 @@
 
 ## Why Temporal here
 
-In-hub `procurement.sequence` is enough for demos (`dry_run`, short sequences after each gate). Production Flow 2 needs:
+In-hub `procurement.sequence` is enough for demos (`dry_run`, `on` events + gates). Production contract pipeline needs:
 
 - Multi-day waits (legal / signature) without holding process memory
 - Durable history of who approved which gate
@@ -38,7 +38,7 @@ Temporal owns *when* hops and gates run. Coop stays auth + route. LangGraph (if 
 
 ## Starting a fleet
 
-Temporal is the **starter** of a fleet run: it loads the fleet roster from Coop, then drives Flow 2 (and later Flow 1) by calling system agents; speaking agents (`role: agent`) are the principals that approve gates.
+Temporal is the **starter** of a fleet run: it loads the fleet roster from Coop, then drives the **contract pipeline** (and later **capability journey**) by calling system agents; speaking agents (`role: agent`) are the principals that approve gates.
 
 | Step | What Temporal does |
 |------|--------------------|
@@ -70,7 +70,7 @@ Suggested Coop peer skills (optional):
 **Workflow id:** `proc:{fleetId}:{contractId}`  
 **Task queue:** `procurement` (or env-configurable)
 
-### Phases (map to Coop Flow 2a / 2b)
+### Phases (map to `contract.pipeline.*`)
 
 ```mermaid
 stateDiagram-v2
@@ -96,7 +96,7 @@ stateDiagram-v2
 | RiskCompliance | `vote` (risk) → `vote` (compliance) | await `legal` |
 | Closing | (optional persist / `feedback.execute`) | await `signature` → complete |
 
-Prefer **one skill per activity** so retries and gate boundaries stay clear. Demos may use in-hub `procurement.sequence` with the Flow 2a/2b JSON from [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md).
+Prefer **one skill per activity** so retries and gate boundaries stay clear. Demos may use in-hub `procurement.sequence` with `on: contract.pipeline.draft|negotiate|close` from [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) / [`journey.rs`](../crates/coop-application/src/journey.rs).
 
 ## Human gates
 
@@ -171,13 +171,13 @@ Activity result = Coop task artifact JSON (store `draftBody` / `contractId` in w
 | T3 | Gate signals from **agent** members; reject / changes | Approve moves phase; reject in history |
 | T4 | Remind / escalate / timeout timers | Timeout → `TimedOut` with audit |
 | T5 | Optional Coop skills `fleet.start` / `fleet.signal` / `fleet.status` | Hub can start a fleet run without Temporal UI |
-| T6 | Production Flow 2 = Temporal + fleet; in-hub `procurement.sequence` for demos | Durable Stage 02 live |
+| T6 | Production contract pipeline = Temporal + fleet; in-hub `procurement.sequence` for demos | Durable Stage 02 live |
 
 ## Repo / layout (suggested)
 
 ```text
 (temporal-procurement)/   # new small service OR Lindle sibling — not inside coop crates
-  workflows/procurement_flow2.py|ts
+  workflows/contract_pipeline.py|ts
   activities/coop_a2a.py|ts
   worker.py|ts
 coop/                     # unchanged except optional peer config docs

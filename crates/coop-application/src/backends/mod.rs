@@ -46,7 +46,3 @@ pub(crate) fn env_flag(var: &str, default: bool) -> bool {
         Err(_) => default,
     }
 }
-
-pub(crate) fn env_or(var: &str, default: &str) -> String {
-    env_nonempty(var).unwrap_or_else(|| default.to_string())
-}

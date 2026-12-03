@@ -16,7 +16,7 @@ Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [T
 ## Procurement journeys
 
 Same skill always: `procurement.sequence` → `target_agent: procurement-orchestrator`.  
-Open a stage with `on` (hop tables match the procurement TODO — not “Flow 1 / Flow 2” labels).
+Open a stage with `on` (hop tables match [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) / [`journey.rs`](crates/coop-application/src/journey.rs)).
 
 ### Capability journey (first signals)
 
