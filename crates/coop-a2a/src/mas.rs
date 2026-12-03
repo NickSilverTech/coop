@@ -3,7 +3,7 @@
 use crate::agent_backend::AgentBackend;
 use crate::http_base::HttpBackendBase;
 use crate::models::{
-    completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Part,
+    completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message,
 };
 use anyhow::{bail, Result};
 use coop_application::AgentBackendConfig;
@@ -72,9 +72,7 @@ impl AgentBackend for MasHttpClient {
                 },
                 Message {
                     role: "agent".into(),
-                    parts: vec![Part::Text {
-                        text: format!("`{}` `{skill}` completed", self.base.cfg.id),
-                    }],
+                    parts: vec![],
                 },
             );
             Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))

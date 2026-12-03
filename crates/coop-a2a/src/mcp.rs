@@ -3,8 +3,7 @@
 use crate::agent_backend::AgentBackend;
 use crate::http_base::HttpBackendBase;
 use crate::models::{
-    completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Part,
-    Task,
+    completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Task,
 };
 use anyhow::{anyhow, bail, Context, Result};
 use coop_application::AgentBackendConfig;
@@ -34,9 +33,7 @@ impl LindleMcpClient {
             },
             Message {
                 role: "agent".into(),
-                parts: vec![Part::Text {
-                    text: format!("MCP tool `{skill}` completed"),
-                }],
+                parts: vec![],
             },
         ))
     }

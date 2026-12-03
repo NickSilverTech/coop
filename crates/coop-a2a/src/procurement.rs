@@ -2,7 +2,7 @@
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::models::{
-    completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Part,
+    completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message,
 };
 use anyhow::{bail, Result};
 use coop_application::{resolve_sequence, AgentBackendConfig, SequenceHop};
@@ -85,20 +85,11 @@ impl ProcurementOrchestrator {
                 } else {
                     "awaiting_human"
                 };
-                let message = match &resolved.next {
-                    Some(next) => format!(
-                        "Human gate — after approval call again with on:{next} (or inject sequence[])"
-                    ),
-                    None => {
-                        "Human gate — re-call with a shorter sequence[] after approval".into()
-                    }
-                };
                 results.push(json!({
                     "id": hop.id,
                     "target_agent": hop.target_agent,
                     "skill": hop.skill,
                     "status": status,
-                    "message": message,
                 }));
                 if !dry_run {
                     awaiting_human = Some(hop.id.clone());
@@ -197,15 +188,13 @@ impl AgentBackend for ProcurementOrchestrator {
             let task = completed_task(
                 skill,
                 Artifact {
-                    name: format!("{skill}"),
+                    name: skill.into(),
                     mime_type: "application/json".into(),
                     data,
                 },
                 Message {
                     role: "agent".into(),
-                    parts: vec![Part::Text {
-                        text: "procurement.sequence completed".into(),
-                    }],
+                    parts: vec![],
                 },
             );
             Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))

@@ -3,8 +3,7 @@
 use crate::agent_backend::AgentBackend;
 use crate::http_base::HttpBackendBase;
 use crate::models::{
-    completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Part,
-    Task,
+    completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Task,
 };
 use anyhow::{bail, Result};
 use coop_application::AgentBackendConfig;
@@ -94,9 +93,7 @@ impl AgentsHttpClient {
             },
             Message {
                 role: "agent".into(),
-                parts: vec![Part::Text {
-                    text: format!("AgentsHttp `{skill}` completed"),
-                }],
+                parts: vec![],
             },
         ))
     }
