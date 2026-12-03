@@ -1,30 +1,22 @@
-//! Generic HTTP skill→route adapter factory (`MAS_BASE_URL`).
+//! MAS FastAPI skill→route factory (`MAS_BASE_URL`).
 
-use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle};
-use crate::backends::routes::{routes_from_default, routes_from_json};
+use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
+use crate::backends::routes::{get, post, post_query, routes_from_json};
 use crate::backends::{env_nonempty, env_or};
 use anyhow::Result;
 
-/// Procurement defaults only. Full MAS surface → `MAS_ROUTES_JSON`.
-const DEFAULT_ROUTES: &[(&str, &str, bool, &[&str])] = &[
-    ("GET", "/analysis/getAgents", false, &["agents.read"]),
-    ("GET", "/analysis/financeAgent", false, &["finance.read"]),
-    ("GET", "/analysis/dataScientistAgent", false, &["data.read"]),
-    (
-        "POST",
-        "/decision/negotiate-agent/",
-        false,
-        &["negotiate.execute"],
-    ),
-    (
-        "GET",
-        "/decision/negotiateAgent",
-        false,
-        &["negotiate.read"],
-    ),
-    ("POST", "/decision/groupChat", true, &["group_chat.execute"]),
-    ("POST", "/decision/vote", true, &["vote", "vote.execute"]),
-];
+/// Procurement defaults. Full surface → `MAS_ROUTES_JSON`.
+fn default_routes() -> Vec<SkillRoute> {
+    let mut r = Vec::new();
+    r.extend(get("/analysis/getAgents", &["agents.read"]));
+    r.extend(get("/analysis/financeAgent", &["finance.read"]));
+    r.extend(get("/analysis/dataScientistAgent", &["data.read"]));
+    r.extend(post("/decision/negotiate-agent/", &["negotiate.execute"]));
+    r.extend(get("/decision/negotiateAgent", &["negotiate.read"]));
+    r.extend(post_query("/decision/groupChat", &["group_chat.execute"]));
+    r.extend(post_query("/decision/vote", &["vote", "vote.execute"]));
+    r
+}
 
 /// One `mas` adapter: skill → HTTP route. Override with `MAS_ROUTES_JSON`.
 pub fn mas_from_env() -> Result<Vec<AgentBackendConfig>> {
@@ -35,7 +27,7 @@ pub fn mas_from_env() -> Result<Vec<AgentBackendConfig>> {
 
     let routes = match env_nonempty("MAS_ROUTES_JSON") {
         Some(raw) => routes_from_json(&raw, "MAS_ROUTES_JSON")?,
-        None => routes_from_default(DEFAULT_ROUTES),
+        None => default_routes(),
     };
     let skills: Vec<String> = routes.iter().map(|r| r.skill.clone()).collect();
 
@@ -60,7 +52,7 @@ mod tests {
 
     #[test]
     fn default_has_vote_and_finance() {
-        let r = routes_from_default(DEFAULT_ROUTES);
+        let r = default_routes();
         assert!(r.iter().any(|x| x.skill == "vote" && x.query_only));
         assert!(r.iter().any(|x| x.skill == "finance.read"));
     }
