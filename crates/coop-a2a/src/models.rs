@@ -60,3 +60,17 @@ pub fn auth_failure(msg: &str) -> (StatusCode, i32) {
         (StatusCode::FORBIDDEN, -32003)
     }
 }
+
+/// Parse A2A `params.message` into a [`Message`] (empty user message if missing).
+pub fn message_from_params(params: &serde_json::Value) -> Message {
+    serde_json::from_value(
+        params
+            .get("message")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null),
+    )
+    .unwrap_or(Message {
+        role: "user".into(),
+        parts: vec![],
+    })
+}

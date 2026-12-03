@@ -1,12 +1,12 @@
-//! MultiAgentSystem FastAPI — [`AgentBackendKind::MasHttp`] adapter.
+//! Generic HTTP skill→route adapter ([`AgentBackendKind::MasHttp`](coop_application::AgentBackendKind::MasHttp)).
 
 use crate::agent_backend::AgentBackend;
 use crate::http_base::HttpBackendBase;
 use crate::models::{
-    completed_task, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Part, Task,
+    completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Part,
 };
 use anyhow::{bail, Result};
-use coop_application::AgentBackendConfig;
+use coop_application::{AgentBackendConfig, SkillRoute};
 use serde_json::{json, Value};
 
 #[derive(Clone)]
@@ -21,51 +21,18 @@ impl MasHttpClient {
         }
     }
 
-    /// Split payload: optional `$query` / `$body`, else GET→query, POST→query+body
-    /// (query covers FastAPI `Query` params on POST endpoints like groupChat/vote).
-    fn split_payload(method: &str, payload: &Value) -> (Option<Value>, Option<Value>) {
-        if let Some(obj) = payload.as_object() {
-            if obj.contains_key("$query") || obj.contains_key("$body") {
-                let q = obj.get("$query").cloned();
-                let b = obj.get("$body").cloned();
-                return (q, b);
-            }
-        }
-        match method {
-            "GET" => (Some(payload.clone()), None),
-            _ => (Some(payload.clone()), Some(payload.clone())),
-        }
-    }
-
-    async fn forward(&self, skill: &str, message: &Message) -> Result<Task> {
-        let method = self.base.cfg.http_method.trim().to_uppercase();
-        let path = self.base.cfg.http_path.trim();
-        if method.is_empty() || path.is_empty() {
-            bail!(
-                "MAS agent `{}` missing http_method/http_path",
+    async fn forward(&self, skill: &str, message: &Message) -> Result<Value> {
+        let route = self.base.cfg.route_for(skill).ok_or_else(|| {
+            anyhow::anyhow!(
+                "agent `{}` has no route for skill `{skill}`",
                 self.base.cfg.id
-            );
-        }
+            )
+        })?;
         let payload = message.data_value().unwrap_or_else(|| json!({}));
-        let (query, body) = Self::split_payload(&method, &payload);
-        let data = self
-            .base
-            .request_json(&method, path, query.as_ref(), body.as_ref())
-            .await?;
-        Ok(completed_task(
-            skill,
-            Artifact {
-                name: format!("mas_{}_{skill}", self.base.cfg.id),
-                mime_type: "application/json".into(),
-                data,
-            },
-            Message {
-                role: "agent".into(),
-                parts: vec![Part::Text {
-                    text: format!("MAS `{}` `{skill}` completed", self.base.cfg.id),
-                }],
-            },
-        ))
+        let (query, body) = HttpBackendBase::split_payload(route, &payload, true);
+        self.base
+            .request_json(&route.method, &route.path, query.as_ref(), body.as_ref())
+            .await
     }
 }
 
@@ -77,7 +44,7 @@ impl AgentBackend for MasHttpClient {
     fn ensure_ready(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async move { self.base.ensure_ready("MAS backend connected").await })
+        Box::pin(async move { self.base.ensure_ready("HTTP route adapter connected").await })
     }
 
     fn dispatch_skill<'a>(
@@ -87,14 +54,42 @@ impl AgentBackend for MasHttpClient {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>>
     {
         Box::pin(async move {
-            let message: Message =
-                serde_json::from_value(req.params.get("message").cloned().unwrap_or(Value::Null))
-                    .unwrap_or(Message {
-                        role: "user".into(),
-                        parts: vec![],
-                    });
-            let task = self.forward(skill, &message).await?;
+            if !self.base.cfg.supports(skill) {
+                bail!(
+                    "agent `{}` does not support skill `{skill}`",
+                    self.base.cfg.id
+                );
+            }
+            let data = self
+                .forward(skill, &message_from_params(&req.params))
+                .await?;
+            let task = completed_task(
+                skill,
+                Artifact {
+                    name: format!("{}_{skill}", self.base.cfg.id),
+                    mime_type: "application/json".into(),
+                    data,
+                },
+                Message {
+                    role: "agent".into(),
+                    parts: vec![Part::Text {
+                        text: format!("`{}` `{skill}` completed", self.base.cfg.id),
+                    }],
+                },
+            );
             Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn query_only_posts_empty_body() {
+        let route = SkillRoute::new("vote", "POST", "/decision/vote", true);
+        let (_, b) = HttpBackendBase::split_payload(&route, &json!({"decision":"x"}), true);
+        assert_eq!(b.unwrap(), json!({}));
     }
 }

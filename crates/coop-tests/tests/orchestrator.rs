@@ -1,6 +1,8 @@
 //! Hub agent registry config.
 
-use coop_application::{AgentBackendConfig, AgentBackendKind, AuthStyle, OrchestratorConfig};
+use coop_application::{
+    AgentBackendConfig, AgentBackendKind, AuthStyle, OrchestratorConfig, SkillRoute,
+};
 
 fn agents_http() -> AgentBackendConfig {
     AgentBackendConfig {
@@ -14,8 +16,7 @@ fn agents_http() -> AgentBackendConfig {
         skills: vec!["task.execute".into(), "task.read".into()],
         priority: 10,
         required: true,
-        http_method: String::new(),
-        http_path: String::new(),
+        routes: vec![],
     }
 }
 
@@ -31,8 +32,7 @@ fn mcp() -> AgentBackendConfig {
         skills: vec!["task.read".into()],
         priority: 0,
         required: false,
-        http_method: String::new(),
-        http_path: String::new(),
+        routes: vec![],
     }
 }
 
@@ -48,14 +48,13 @@ fn peer_a() -> AgentBackendConfig {
         skills: vec!["peer.message".into()],
         priority: 50,
         required: false,
-        http_method: String::new(),
-        http_path: String::new(),
+        routes: vec![],
     }
 }
 
 fn mas_agents() -> AgentBackendConfig {
     AgentBackendConfig {
-        id: "mas-agents".into(),
+        id: "mas".into(),
         kind: AgentBackendKind::MasHttp,
         base_url: "http://127.0.0.1:8000".into(),
         auth_secret: "mas-local".into(),
@@ -65,8 +64,12 @@ fn mas_agents() -> AgentBackendConfig {
         skills: vec!["agents.read".into()],
         priority: 20,
         required: false,
-        http_method: "GET".into(),
-        http_path: "/analysis/getAgents".into(),
+        routes: vec![SkillRoute::new(
+            "agents.read",
+            "GET",
+            "/analysis/getAgents",
+            false,
+        )],
     }
 }
 
@@ -108,16 +111,14 @@ fn mas_by_id_and_skill() {
     let mut orch = OrchestratorConfig::default();
     orch.push(agents_http());
     orch.push(mas_agents());
+    assert_eq!(orch.by_id("mas").unwrap().kind, AgentBackendKind::MasHttp);
+    assert_eq!(orch.backend_for_skill("agents.read").unwrap().id, "mas");
     assert_eq!(
-        orch.by_id("mas-agents").unwrap().kind,
-        AgentBackendKind::MasHttp
-    );
-    assert_eq!(
-        orch.backend_for_skill("agents.read").unwrap().id,
-        "mas-agents"
-    );
-    assert_eq!(
-        orch.by_id("mas-agents").unwrap().http_path,
+        orch.by_id("mas")
+            .unwrap()
+            .route_for("agents.read")
+            .unwrap()
+            .path,
         "/analysis/getAgents"
     );
 }

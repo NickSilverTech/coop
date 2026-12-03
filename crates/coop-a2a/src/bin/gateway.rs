@@ -29,6 +29,7 @@ struct AppState {
     card: AgentCard,
     hub: HubService,
     auth: Arc<IdentityAuth>,
+    fleets: Vec<coop_domain::Fleet>,
 }
 
 #[tokio::main]
@@ -40,12 +41,13 @@ async fn main() -> Result<()> {
     let args = Args::parse();
     let orch = OrchestratorConfig::from_env()?;
     if orch.backends.is_empty() {
-        bail!("set AGENTS_SERVICE_URL / LINDLE_MCP_URL / COOP_PEERS_JSON / MAS_BASE_URL");
+        bail!("set AGENTS_SERVICE_URL / COOP_MCP_URL / COOP_PEERS_JSON / MAS_BASE_URL");
     }
     let agents = connect_backends(&orch).await?;
     let auth = Arc::new(IdentityAuth::from_env().await?);
     let card = build_card(&format!("http://{}", args.addr), &orch, &auth);
     let hub = HubService::new(auth.clone(), agents);
+    let fleets = orch.fleets.clone();
 
     let app = Router::new()
         .route(
@@ -57,13 +59,38 @@ async fn main() -> Result<()> {
             get(|| async { Json(serde_json::json!({ "ok": true, "role": "auth_hub" })) }),
         )
         .route("/whoami", get(whoami))
+        .route("/fleets", get(list_fleets))
+        .route("/fleets/{id}", get(get_fleet))
         .route("/a2a", post(a2a_rpc))
         .layer(CorsLayer::permissive())
-        .with_state(AppState { card, hub, auth });
+        .with_state(AppState {
+            card,
+            hub,
+            auth,
+            fleets,
+        });
 
     tracing::info!("coop auth hub on http://{}", args.addr);
     axum::serve(tokio::net::TcpListener::bind(args.addr).await?, app).await?;
     Ok(())
+}
+
+async fn list_fleets(State(state): State<AppState>) -> impl IntoResponse {
+    Json(serde_json::json!({ "fleets": state.fleets }))
+}
+
+async fn get_fleet(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> impl IntoResponse {
+    match state.fleets.iter().find(|f| f.id == id) {
+        Some(f) => Json(serde_json::json!(f)).into_response(),
+        None => (
+            axum::http::StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": format!("unknown fleet `{id}`") })),
+        )
+            .into_response(),
+    }
 }
 
 /// Authenticated identity introspection — AuthN only, no skill / Lindle.
@@ -148,6 +175,7 @@ mod tests {
             },
             hub: HubService::new(auth.clone(), AgentRegistry::default()),
             auth,
+            fleets: vec![],
         }
     }
 
