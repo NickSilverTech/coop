@@ -9,7 +9,9 @@ service / Temporal ─┼──► coop-gateway ──► agents-http · mas · 
                     │      GET /fleets  (roster only)
 ```
 
-See [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md) for skills, fleets, and env.
+**Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md)
+
+Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md)
 
 ## RBAC
 
