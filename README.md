@@ -11,7 +11,11 @@ service / Temporal ─┼──► coop-gateway ──► agents-http · mas · 
 
 **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md)
 
-Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md)
+Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [PLAN_EXA.md](docs/PLAN_EXA.md)
+
+## Exa.ai (planned)
+
+Web search/fetch as a **system** backend via existing MCP adapter → `https://mcp.exa.ai/mcp`. Coop brokers; Lindle stays deal truth. Needs `x-api-key` auth style + dedicated `exa` env/fleet id — see [docs/PLAN_EXA.md](docs/PLAN_EXA.md).
 
 ## Procurement journeys
 
