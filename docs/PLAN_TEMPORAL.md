@@ -1,7 +1,7 @@
 # Plan — Temporal for procurement sequence + human gates
 
 **Status:** not implemented  
-**Related:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) · [FLEET.md](./FLEET.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)
+**Related:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) · [PLAN_PREPILOT.md](./PLAN_PREPILOT.md) (intake before pilot) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) · [FLEET.md](./FLEET.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)
 
 ## Why Temporal here
 

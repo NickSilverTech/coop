@@ -155,6 +155,7 @@ Protocol is **A2A-inspired** (card + JSON-RPC skills), not an external A2A SDK d
 | [FLEET.md](./FLEET.md) | Roster model |
 | [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot + capability / contract pipeline |
 | [PROCUREMENT_PROCESS.md](./PROCUREMENT_PROCESS.md) | Full P2P / sourcing cycle + pain-point map |
+| [PLAN_PREPILOT.md](./PLAN_PREPILOT.md) | Pre-pilot Analysis Temporal workflow (ask → conclude) |
 | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) | Durable fleet starts + gates |
 | [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) | Hop-level reasoning |
 | [PLAN_EXA.md](./PLAN_EXA.md) | Exa.ai as MCP/system backend (not implemented) |

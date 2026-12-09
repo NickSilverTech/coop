@@ -63,4 +63,4 @@ Receipt → Supplier → Invoice/Pay  (downstream / finance)
 Analysis & improvement            ← readout / persist
 ```
 
-**Rule:** this map organises *problems*. It is **not** a third Temporal workflow. Durable runs stay the two journeys in [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) / [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md).
+**Rule:** this map organises *problems*. Durable deal runs stay Capability + Contract ([TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) / [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md)). Intake before the pilot is a separate Temporal workflow: [PLAN_PREPILOT.md](./PLAN_PREPILOT.md).

@@ -11,7 +11,7 @@ service / Temporal ─┼──► coop-gateway ──► agents-http · mas · 
 
 **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md)
 
-Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PROCUREMENT_PROCESS.md](docs/PROCUREMENT_PROCESS.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [PLAN_EXA.md](docs/PLAN_EXA.md)
+Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PROCUREMENT_PROCESS.md](docs/PROCUREMENT_PROCESS.md) · [PLAN_PREPILOT.md](docs/PLAN_PREPILOT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [PLAN_EXA.md](docs/PLAN_EXA.md)
 
 ## Exa.ai (planned)
 
@@ -21,6 +21,10 @@ Web search/fetch as a **system** backend via existing MCP adapter → `https://m
 
 Same skill always: `procurement.sequence` → `target_agent: procurement-orchestrator`.  
 Open a stage with `on` (hop tables match [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) / [`journey.rs`](crates/coop-application/src/journey.rs)).
+
+### Pre-pilot Analysis (planned Temporal)
+
+Ask report + interview questions → collect answers → Lindle-fit conclusion. See [docs/PLAN_PREPILOT.md](docs/PLAN_PREPILOT.md). Runs **before** capability / contract.
 
 ### Capability journey (first signals)
 
