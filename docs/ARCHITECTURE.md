@@ -154,6 +154,7 @@ Protocol is **A2A-inspired** (card + JSON-RPC skills), not an external A2A SDK d
 | Doc | For |
 |-----|-----|
 | [ENV.md](./ENV.md) | **Necessary vs optional env vars** |
+| [COOP5_AGENTS.md](./COOP5_AGENTS.md) | **Coop5. Agents** — five layers × hub (plan only) |
 | [ORCHESTRATOR.md](./ORCHESTRATOR.md) | Skill tables, curl |
 | [FLEET.md](./FLEET.md) | Roster model |
 | [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot + capability / contract pipeline |
