@@ -22,9 +22,9 @@ Web search/fetch as a **system** backend via existing MCP adapter → `https://m
 Same skill always: `procurement.sequence` → `target_agent: procurement-orchestrator`.  
 Open a stage with `on` (hop tables match [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) / [`journey.rs`](crates/coop-application/src/journey.rs)).
 
-### Pre-pilot Analysis (planned Temporal)
+### Pre-pilot Analysis (planned Temporal in Coop)
 
-Ask report + interview questions → collect answers → Lindle-fit conclusion. See [docs/PLAN_PREPILOT.md](docs/PLAN_PREPILOT.md). Runs **before** capability / contract.
+Orchestration in Coop Temporal; questions + Lindle-fit conclusion in Lindle. See [docs/PLAN_PREPILOT.md](docs/PLAN_PREPILOT.md) · [Lindle PLAN_PREPILOT](../Lindle/docs/plan(todo)/PLAN_PREPILOT.md). Runs **before** capability / contract.
 
 ### Capability journey (first signals)
 
