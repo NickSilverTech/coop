@@ -1,6 +1,7 @@
 # TODO — Coop × procurement architecture
 
 Intent / session notes. Spine: [ARCHITECTURE.md](./ARCHITECTURE.md).  
+Broader cycle / pain points: [PROCUREMENT_PROCESS.md](./PROCUREMENT_PROCESS.md).  
 No RFQ/INS payloads in Coop; Fleet is roster only; contract counterparties stay in Lindle.
 
 ## How it fits Coop
