@@ -1,15 +1,34 @@
-//! Agent backends, skill routes, encrypted outbound secrets.
+//! Agent registry persistence (adapters, routes, encrypted outbound secrets).
 
-use crate::client::CoopStore;
-use crate::crypto::{decrypt, encrypt, kek_from_env, try_kek_from_env};
+use crate::connectivity::RedisConn;
+use crate::crypto::{decrypt, encrypt};
 use crate::keys;
 use anyhow::{anyhow, bail, Context, Result};
 use coop_application::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
+use redis::aio::ConnectionManager;
 use redis::AsyncCommands;
 
-impl CoopStore {
+/// Redis-backed agent adapter registry (SRP: agents only).
+#[derive(Clone)]
+pub struct AgentStore {
+    conn: ConnectionManager,
+    kek: Option<[u8; 32]>,
+}
+
+impl AgentStore {
+    pub fn new(conn: &RedisConn, kek: Option<[u8; 32]>) -> Self {
+        Self {
+            conn: conn.manager(),
+            kek,
+        }
+    }
+
+    fn manager(&self) -> ConnectionManager {
+        self.conn.clone()
+    }
+
     pub async fn put_agent(&self, cfg: &AgentBackendConfig, enabled: bool) -> Result<()> {
-        let mut conn = self.conn();
+        let mut conn = self.manager();
         let key = keys::agent(&cfg.id);
         let skills = serde_json::to_string(&cfg.skills)?;
         redis::pipe()
@@ -28,7 +47,6 @@ impl CoopStore {
             .await
             .context("put agent")?;
 
-        // Replace routes
         let routes_key = keys::agent_routes(&cfg.id);
         let _: () = conn.del(&routes_key).await?;
         for route in &cfg.routes {
@@ -36,7 +54,6 @@ impl CoopStore {
             let _: () = conn.hset(&routes_key, &route.skill, json).await?;
         }
 
-        // Skill priority indexes
         for skill in &cfg.skills {
             let _: () = conn
                 .zadd(keys::index_skill(skill), &cfg.id, cfg.priority as f64)
@@ -50,9 +67,12 @@ impl CoopStore {
     }
 
     pub async fn put_agent_secret(&self, agent_id: &str, plaintext: &str) -> Result<()> {
-        let kek = kek_from_env()?;
-        let blob = encrypt(plaintext, &kek)?;
-        let mut conn = self.conn();
+        let kek = self
+            .kek
+            .as_ref()
+            .ok_or_else(|| anyhow!("COOP_SECRETS_KEK required to write agent `{agent_id}` secret"))?;
+        let blob = encrypt(plaintext, kek)?;
+        let mut conn = self.manager();
         let _: () = conn
             .set(keys::agent_secret(agent_id), blob)
             .await
@@ -61,19 +81,19 @@ impl CoopStore {
     }
 
     pub async fn get_agent_secret(&self, agent_id: &str) -> Result<Option<String>> {
-        let mut conn = self.conn();
+        let mut conn = self.manager();
         let blob: Option<String> = conn.get(keys::agent_secret(agent_id)).await?;
         let Some(blob) = blob else {
             return Ok(None);
         };
-        let kek = try_kek_from_env().ok_or_else(|| {
+        let kek = self.kek.as_ref().ok_or_else(|| {
             anyhow!("COOP_SECRETS_KEK required to decrypt agent `{agent_id}` secret")
         })?;
-        Ok(Some(decrypt(&blob, &kek)?))
+        Ok(Some(decrypt(&blob, kek)?))
     }
 
     pub async fn get_agent(&self, id: &str) -> Result<Option<AgentBackendConfig>> {
-        let mut conn = self.conn();
+        let mut conn = self.manager();
         let map: std::collections::HashMap<String, String> =
             conn.hgetall(keys::agent(id)).await.context("get agent")?;
         if map.is_empty() {
@@ -95,7 +115,7 @@ impl CoopStore {
     }
 
     pub async fn list_agents(&self) -> Result<Vec<AgentBackendConfig>> {
-        let mut conn = self.conn();
+        let mut conn = self.manager();
         let ids: Vec<String> = conn.smembers(keys::index_agents()).await?;
         let mut out = Vec::new();
         for id in ids {
@@ -105,21 +125,6 @@ impl CoopStore {
         }
         out.sort_by_key(|b| b.priority);
         Ok(out)
-    }
-
-    pub async fn agent_count(&self) -> Result<usize> {
-        let mut conn = self.conn();
-        let n: usize = conn.scard(keys::index_agents()).await?;
-        Ok(n)
-    }
-
-    pub async fn agents_for_skill(&self, skill: &str) -> Result<Vec<String>> {
-        let mut conn = self.conn();
-        let ids: Vec<String> = conn
-            .zrange(keys::index_skill(skill), 0, -1)
-            .await
-            .unwrap_or_default();
-        Ok(ids)
     }
 }
 

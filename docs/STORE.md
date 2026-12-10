@@ -1,105 +1,85 @@
-# Redis Cloud store (Iris)
+# Redis store (Iris)
 
 **Crate:** `coop-store`  
-**Backend:** [Redis Cloud](https://redis.io/cloud/) (managed Redis) — durable across deploys and machine restarts.  
-**Scope:** authentication + agent registry + fleets only.  
-**Not stored:** Temporal workflows, Lindle contracts/RFQs, LangGraph checkpoints, JWT access tokens.
+**Layers (SOLID / single responsibility):**
+
+| Module | Responsibility |
+|--------|----------------|
+| `config` | Load env (`COOP_REDIS_URL`, `COOP_SECRETS_KEK`, `COOP_REQUIRE_REDIS`) |
+| `connectivity` | Connect + PING only |
+| `auth` | Principals + credentials under `coop:auth:*` |
+| `agents` / `fleets` | Adapter registry / fleet roster |
+| `bootstrap` | Wire the above; no Redis commands of its own |
+
+**Not stored:** Temporal workflows, Lindle contracts/RFQs, JWT access tokens.
 
 ---
 
-## What Redis Cloud is (beginner)
-
-Redis is a remote key→value database. **Redis Cloud** hosts it for you (you do not run `redis-server` yourself).
-
-- Coop connects over the internet with **TLS** (`rediss://…`)
-- Data stays in Redis Cloud when Cloud Run / your laptop restarts
-- You get a **public endpoint**, **username** (usually `default`), and **password** from the Redis Cloud console
-
-Local `redis-server` is fine only for throwaway experiments. Production = Redis Cloud.
-
----
-
-## Environment
-
-### Recommended (full URL from Redis Cloud)
-
-Copy the **public endpoint** connection string from Redis Cloud → Database → **Connect**. Prefer the TLS form:
+## Env (3 Redis-related vars)
 
 ```bash
-# Production — require Redis (no in-memory demo fallback)
-export COOP_REQUIRE_REDIS=1
+# Local Docker Redis
+docker compose up -d redis
+export COOP_REDIS_URL=redis://127.0.0.1:6379/0
+export COOP_SECRETS_KEK=local-dev-kek-change-me
+# optional hard-require Redis (no in-memory demo):
+# export COOP_REQUIRE_REDIS=1
 
-# TLS URL (note rediss = Redis + TLS). Password may contain special chars; prefer the console’s copy-paste URL.
-export COOP_REDIS_URL='rediss://default:YOUR_PASSWORD@redis-XXXXX.cXXXXX.cloud.redislabs.com:XXXXX'
-
-# Encrypts outbound Lindle/MAS secrets inside Redis (pick a long random string; store in a secret manager)
-export COOP_SECRETS_KEK='another-long-random-string-not-the-redis-password'
+# Redis Cloud (TLS)
+# export COOP_REDIS_URL='rediss://default:PASSWORD@redis-….cloud.redislabs.com:PORT'
+# export COOP_SECRETS_KEK='…'
+# export COOP_REQUIRE_REDIS=1
 ```
 
-### Alternative (pieces)
-
-```bash
-export COOP_REQUIRE_REDIS=1
-export COOP_REDIS_HOST=redis-XXXXX.cXXXXX.cloud.redislabs.com
-export COOP_REDIS_PORT=XXXXX
-export COOP_REDIS_USERNAME=default
-export COOP_REDIS_PASSWORD='YOUR_PASSWORD'
-export COOP_REDIS_TLS=1          # default true when using host pieces
-export COOP_REDIS_DB=0
-export COOP_SECRETS_KEK='…'
-```
-
-| Variable | Required in prod | Purpose |
-|----------|------------------|---------|
-| `COOP_REDIS_URL` or `REDIS_URL` | one of URL **or** HOST+PASSWORD | Connection (`rediss://` for Cloud) |
-| `COOP_REDIS_HOST` + `COOP_REDIS_PASSWORD` | alt to URL | Build `rediss://` URL |
-| `COOP_REDIS_USERNAME` | no (default `default`) | Redis Cloud ACL user |
-| `COOP_REDIS_PORT` | no (default `6379`) | Cloud often uses a non-6379 port |
-| `COOP_REDIS_TLS` | no (default **on** for host mode) | Use `rediss://` |
-| `COOP_SECRETS_KEK` | **yes** when seeding agents with secrets | App-level encryption of outbound secrets |
-| `COOP_REQUIRE_REDIS` | **yes in production** (`1`) | Refuse to start without Redis |
-
-`REDIS_URL` is accepted as an alias of `COOP_REDIS_URL` (Heroku / many PaaS).
+`REDIS_URL` is accepted as an alias of `COOP_REDIS_URL`.
 
 ---
 
-## Keys
+## Auth key layout (linked)
 
 ```text
-coop:principal:{agent_id}           HASH
-coop:cred:api:{sha256(key)}         HASH   # never plaintext inbound keys
-coop:cred:mtls:{subject}            HASH
-coop:index:principals               SET
+coop:auth:principal:{agent_id}                HASH   identity card
+coop:auth:principal:{agent_id}:credentials    SET    refs → api:{hash} | mtls:{subject}
+coop:auth:credential:api:{sha256(key)}        HASH   agent_id, kind, label, status, …
+coop:auth:credential:mtls:{subject}           HASH   agent_id, kind, status
+coop:auth:index:principals                    SET
+```
 
-coop:agent:{id}                     HASH
-coop:agent:{id}:routes              HASH
-coop:agent:{id}:secret              STRING # v1: AES-GCM (COOP_SECRETS_KEK)
-coop:index:agents                   SET
-coop:index:skill:{skill}            ZSET
+**How they connect**
 
-coop:fleet:{id}                     HASH
-coop:fleet:{id}:members             HASH
-coop:index:fleets                   SET
+- Credential → principal: field `agent_id` on the credential HASH (AuthN hot path).
+- Principal → credentials: SET `…:credentials` lists `api:{hash}` / `mtls:{subject}` (inventory / revoke).
 
-coop:meta:seeded                    STRING
+```text
+Bearer agent-a-demo-key
+  → SHA-256
+  → HGETALL coop:auth:credential:api:{hash}   # agent_id=agent-a
+  → HGETALL coop:auth:principal:agent-a       # roles, tenant
+```
+
+Reverse:
+
+```text
+SMEMBERS coop:auth:principal:agent-a:credentials
+  → api:abc…  mtls:CN=…
 ```
 
 ---
 
-## Bootstrap
+## Agents / fleets
 
-1. Build agent/fleet config from env (Lindle URL, etc.).
-2. Connect to Redis Cloud; **PING** must succeed.
-3. If empty → seed demo API-key hashes + env agents/fleets once.
-4. AuthN lookups and fleet reads use Redis thereafter.
-
-Dev-only: omit Redis URL **and** leave `COOP_REQUIRE_REDIS` unset → in-memory demo (not durable).
+```text
+coop:agent:{id} (+ :routes, :secret)
+coop:fleet:{id} (+ :members)
+coop:meta:seeded
+```
 
 ---
 
-## Security
+## Bootstrap flow
 
-- Inbound API keys: SHA-256 only in Redis.
-- Outbound adapter secrets: AES-256-GCM via `COOP_SECRETS_KEK` (separate from the Redis password).
-- Always `rediss://` to Redis Cloud.
-- In Redis Cloud: restrict **source IPs** if possible; use a strong DB password; do not commit URLs/passwords.
+1. `StoreConfig::from_env()`
+2. `RedisConn::connect(url)` if URL set
+3. `AuthStore` / `AgentStore` / `FleetStore` via `CoopStore` facade
+4. `seed_if_empty` once
+5. `IdentityAuth` built from **`AuthStore` only** (not mixed into connectivity)

@@ -1,20 +1,37 @@
-//! Redis key layout for Coop Iris (`coop:` prefix).
+//! Redis key layout. Auth lives under `coop:auth:*` with principal↔credential links.
 
-pub fn principal(agent_id: &str) -> String {
-    format!("coop:principal:{agent_id}")
+// ── Auth namespace ─────────────────────────────────────────────────────
+
+pub fn auth_principal(agent_id: &str) -> String {
+    format!("coop:auth:principal:{agent_id}")
 }
 
-pub fn cred_api(key_hash_hex: &str) -> String {
-    format!("coop:cred:api:{key_hash_hex}")
+/// SET of credential refs owned by a principal: `api:{hash}` | `mtls:{subject}`.
+pub fn auth_principal_credentials(agent_id: &str) -> String {
+    format!("coop:auth:principal:{agent_id}:credentials")
 }
 
-pub fn cred_mtls(subject: &str) -> String {
-    format!("coop:cred:mtls:{subject}")
+pub fn auth_cred_api(key_hash_hex: &str) -> String {
+    format!("coop:auth:credential:api:{key_hash_hex}")
 }
 
-pub fn index_principals() -> &'static str {
-    "coop:index:principals"
+pub fn auth_cred_mtls(subject: &str) -> String {
+    format!("coop:auth:credential:mtls:{subject}")
 }
+
+pub fn auth_index_principals() -> &'static str {
+    "coop:auth:index:principals"
+}
+
+pub fn cred_ref_api(hash: &str) -> String {
+    format!("api:{hash}")
+}
+
+pub fn cred_ref_mtls(subject: &str) -> String {
+    format!("mtls:{subject}")
+}
+
+// ── Agents / fleets (unchanged namespaces) ────────────────────────────
 
 pub fn agent(id: &str) -> String {
     format!("coop:agent:{id}")
@@ -52,7 +69,6 @@ pub fn audit_log() -> &'static str {
     "coop:audit:log"
 }
 
-/// Marker: set after first successful seed so empty indexes aren't re-seeded forever.
 pub fn seeded_marker() -> &'static str {
     "coop:meta:seeded"
 }

@@ -1,14 +1,31 @@
 //! Fleet roster persistence.
 
-use crate::client::CoopStore;
+use crate::connectivity::RedisConn;
 use crate::keys;
 use anyhow::{anyhow, Context, Result};
 use coop_domain::{Fleet, FleetAgent, FleetRole};
+use redis::aio::ConnectionManager;
 use redis::AsyncCommands;
 
-impl CoopStore {
+/// Redis-backed fleet roster (SRP: fleets only).
+#[derive(Clone)]
+pub struct FleetStore {
+    conn: ConnectionManager,
+}
+
+impl FleetStore {
+    pub fn new(conn: &RedisConn) -> Self {
+        Self {
+            conn: conn.manager(),
+        }
+    }
+
+    fn manager(&self) -> ConnectionManager {
+        self.conn.clone()
+    }
+
     pub async fn put_fleet(&self, fleet: &Fleet) -> Result<()> {
-        let mut conn = self.conn();
+        let mut conn = self.manager();
         let key = keys::fleet(&fleet.id);
         let members_key = keys::fleet_members(&fleet.id);
         let created = std::time::SystemTime::now()
@@ -41,7 +58,7 @@ impl CoopStore {
     }
 
     pub async fn get_fleet(&self, id: &str) -> Result<Option<Fleet>> {
-        let mut conn = self.conn();
+        let mut conn = self.manager();
         let map: std::collections::HashMap<String, String> =
             conn.hgetall(keys::fleet(id)).await.context("get fleet")?;
         if map.is_empty() {
@@ -78,7 +95,7 @@ impl CoopStore {
     }
 
     pub async fn list_fleets(&self) -> Result<Vec<Fleet>> {
-        let mut conn = self.conn();
+        let mut conn = self.manager();
         let ids: Vec<String> = conn.smembers(keys::index_fleets()).await?;
         let mut out = Vec::new();
         for id in ids {
@@ -88,11 +105,5 @@ impl CoopStore {
         }
         out.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(out)
-    }
-
-    pub async fn fleet_count(&self) -> Result<usize> {
-        let mut conn = self.conn();
-        let n: usize = conn.scard(keys::index_fleets()).await?;
-        Ok(n)
     }
 }

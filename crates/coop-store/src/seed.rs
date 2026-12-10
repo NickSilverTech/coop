@@ -1,8 +1,8 @@
-//! Seed Redis Iris from demo auth + env-derived orchestrator config when empty.
+//! First-boot seeding — uses auth / agents / fleets layers; does not own connectivity.
 
-use crate::client::CoopStore;
-use crate::crypto::try_kek_from_env;
+use crate::auth::AuthStore;
 use crate::keys;
+use crate::store::CoopStore;
 use anyhow::{bail, Result};
 use coop_application::OrchestratorConfig;
 use coop_identity::{ApiKeyDirectory, MtlsDirectory};
@@ -10,55 +10,60 @@ use redis::AsyncCommands;
 
 impl CoopStore {
     pub async fn is_seeded(&self) -> Result<bool> {
-        let mut conn = self.conn();
+        let mut conn = self.connectivity().manager();
         let n: isize = conn.exists(keys::seeded_marker()).await?;
         Ok(n == 1)
     }
 
     pub async fn mark_seeded(&self) -> Result<()> {
-        let mut conn = self.conn();
+        let mut conn = self.connectivity().manager();
         let _: () = conn.set(keys::seeded_marker(), "1").await?;
         Ok(())
     }
 
-    /// If Iris has no principals, seed demo auth + env agents/fleets.
-    /// Requires `COOP_SECRETS_KEK` when any backend has a non-empty outbound secret.
+    /// If Redis has no auth principals, seed demo auth + env agents/fleets.
     pub async fn seed_if_empty(&self, orch: &OrchestratorConfig) -> Result<()> {
-        if self.is_seeded().await? || self.principal_count().await? > 0 {
-            tracing::info!("Redis Iris already seeded — skipping");
+        let auth = self.auth();
+        if self.is_seeded().await? || auth.principal_count().await? > 0 {
+            tracing::info!("Redis already seeded — skipping");
             return Ok(());
         }
 
         let needs_kek = orch.backends.iter().any(|b| !b.auth_secret.is_empty());
-        if needs_kek && try_kek_from_env().is_none() {
+        if needs_kek && !self.has_secrets_kek() {
             bail!(
-                "COOP_SECRETS_KEK is required to seed agent outbound secrets into Redis Iris"
+                "COOP_SECRETS_KEK is required to seed agent outbound secrets into Redis"
             );
         }
 
-        tracing::info!("seeding Redis Iris from demo auth + env orchestrator config");
-        self.seed_demo_auth().await?;
+        tracing::info!("seeding Redis from demo auth + env orchestrator config");
+        seed_demo_auth(&auth).await?;
+
+        let agents = self.agents();
         for cfg in &orch.backends {
-            self.put_agent(cfg, true).await?;
+            agents.put_agent(cfg, true).await?;
         }
+
+        let fleets = self.fleets();
         for fleet in &orch.fleets {
-            self.put_fleet(fleet).await?;
+            fleets.put_fleet(fleet).await?;
         }
+
         self.mark_seeded().await?;
         Ok(())
     }
+}
 
-    pub async fn seed_demo_auth(&self) -> Result<()> {
-        for (key, principal) in ApiKeyDirectory::demo_entries() {
-            self.put_principal(&principal, "active").await?;
-            self.put_api_credential(&key, &principal.agent_id, "demo", "active")
-                .await?;
-        }
-        for (subject, principal) in MtlsDirectory::demo_entries() {
-            self.put_principal(&principal, "active").await?;
-            self.put_mtls_binding(&subject, &principal.agent_id, "active")
-                .await?;
-        }
-        Ok(())
+async fn seed_demo_auth(auth: &AuthStore) -> Result<()> {
+    for (key, principal) in ApiKeyDirectory::demo_entries() {
+        auth.put_principal(&principal, "active").await?;
+        auth.put_api_credential(&key, &principal.agent_id, "demo", "active")
+            .await?;
     }
+    for (subject, principal) in MtlsDirectory::demo_entries() {
+        auth.put_principal(&principal, "active").await?;
+        auth.put_mtls_binding(&subject, &principal.agent_id, "active")
+            .await?;
+    }
+    Ok(())
 }

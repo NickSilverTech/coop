@@ -1,4 +1,4 @@
-//! AES-256-GCM for outbound adapter secrets at rest.
+//! AES-256-GCM for outbound adapter secrets + API-key hashing.
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -9,21 +9,14 @@ use sha2::{Digest, Sha256};
 
 const NONCE_LEN: usize = 12;
 
-/// Derive a 32-byte AES key from `COOP_SECRETS_KEK` (any length; hashed).
-pub fn kek_from_env() -> Result<[u8; 32]> {
-    let raw = std::env::var("COOP_SECRETS_KEK")
-        .context("COOP_SECRETS_KEK required when writing/reading encrypted agent secrets")?;
+/// Derive a 32-byte AES key from arbitrary KEK material.
+pub fn derive_kek(raw: &str) -> Result<[u8; 32]> {
     if raw.trim().is_empty() {
-        bail!("COOP_SECRETS_KEK must not be empty");
+        bail!("secrets KEK must not be empty");
     }
     let mut out = [0u8; 32];
     out.copy_from_slice(&Sha256::digest(raw.as_bytes()));
     Ok(out)
-}
-
-/// Optional KEK: when unset, plaintext secrets are rejected for encrypt.
-pub fn try_kek_from_env() -> Option<[u8; 32]> {
-    kek_from_env().ok()
 }
 
 /// `v1:<b64(nonce||ciphertext)>`
@@ -68,9 +61,7 @@ mod tests {
 
     #[test]
     fn roundtrip() {
-        let kek = Sha256::digest(b"test-kek");
-        let mut key = [0u8; 32];
-        key.copy_from_slice(&kek);
+        let key = derive_kek("test-kek").unwrap();
         let enc = encrypt("super-secret", &key).unwrap();
         assert!(enc.starts_with("v1:"));
         assert_eq!(decrypt(&enc, &key).unwrap(), "super-secret");

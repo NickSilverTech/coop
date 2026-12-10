@@ -44,9 +44,7 @@ Auth: `Authorization: Bearer agent-a-demo-key` (or `agent-b-demo-key`).
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `COOP_REDIS_URL` or `REDIS_URL` | unset | Redis Cloud TLS URL (`rediss://…`) — durable auth + agents + fleets |
-| `COOP_REDIS_HOST` + `COOP_REDIS_PASSWORD` | unset | Alternative to URL (builds `rediss://`; user default `default`) |
-| `COOP_REDIS_PORT` / `COOP_REDIS_USERNAME` / `COOP_REDIS_TLS` / `COOP_REDIS_DB` | 6379 / `default` / on / 0 | Pieces when not using full URL |
+| `COOP_REDIS_URL` or `REDIS_URL` | unset | Redis URL — local Docker `redis://127.0.0.1:6379/0` or Cloud `rediss://…` |
 | `COOP_SECRETS_KEK` | unset | App AES key for outbound agent secrets in Redis (required to seed when secrets present) |
 | `COOP_REQUIRE_REDIS` | off | `1` in production — refuse in-memory demo fallback |
 | `COOP_PROCUREMENT_ORCHESTRATOR` | **on** | In-hub `procurement.sequence` |
@@ -58,13 +56,17 @@ Auth: `Authorization: Bearer agent-a-demo-key` (or `agent-b-demo-key`).
 
 Skill→route maps are **fixed in code** (see `backends/lindle.rs`, `backends/mas.rs`) and persisted to Iris on seed. Journey recipes: `journey.rs`.
 
-### Redis Cloud
+### Redis
 
-See **[STORE.md](./STORE.md)** for a beginner walkthrough.
+See **[STORE.md](./STORE.md)**. Only three Redis-related vars: URL, KEK, require flag.
 
-When Redis is configured (`rediss://` URL or host+password), Coop **PINGs**, seeds once if empty (demo API-key hashes, mTLS bindings, env agents/fleets), then uses Redis Cloud as source of truth. Set `COOP_REQUIRE_REDIS=1` in production. Temporal / Lindle deal data stay out of this Redis.
+```bash
+docker compose up -d redis
+export COOP_REDIS_URL=redis://127.0.0.1:6379/0
+export COOP_SECRETS_KEK=local-dev-kek
+```
 
-Unset Redis and leave `COOP_REQUIRE_REDIS` off → in-memory demo (dev/tests only — not durable).
+When URL is set, Coop connects, seeds once if empty (auth under `coop:auth:*`, agents, fleets), then uses Redis as source of truth. Set `COOP_REQUIRE_REDIS=1` in production. Unset URL → in-memory demo (dev/tests only).
 
 ---
 

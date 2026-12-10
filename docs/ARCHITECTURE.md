@@ -91,7 +91,7 @@ flowchart LR
 
 | Register | Config / result |
 |----------|-----------------|
-| Iris | Redis Cloud via `COOP_REDIS_URL` (`rediss://`) + `COOP_SECRETS_KEK` + `COOP_REQUIRE_REDIS=1` — durable principals, agents, fleets (`coop-store`) |
+| Iris | Redis (`COOP_REDIS_URL` + `COOP_SECRETS_KEK`; Docker or Cloud) — auth under `coop:auth:*`, agents, fleets (`coop-store` layers) |
 | Lindle | `AGENTS_SERVICE_URL` → adapter `agents-http` (seeded into Iris when empty) |
 | MAS | `MAS_BASE_URL` → adapter `mas` |
 | Sequencer (demo) | on by default → `procurement-orchestrator` |

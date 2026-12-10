@@ -72,10 +72,11 @@ Demo keys: `agent-a-demo-key` / `agent-b-demo-key` (Operator), `reader-demo-key`
 ```bash
 export AGENTS_SERVICE_URL=http://127.0.0.1:8080
 export AGENTS_INTERNAL_SECRET=…   # never commit
-# Redis Cloud (durable auth + agents + fleets) — see docs/STORE.md
-# export COOP_REQUIRE_REDIS=1
-# export COOP_REDIS_URL='rediss://default:PASSWORD@redis-….cloud.redislabs.com:PORT'
+# Redis (durable auth + agents + fleets) — see docs/STORE.md
+# docker compose up -d redis
+# export COOP_REDIS_URL=redis://127.0.0.1:6379/0
 # export COOP_SECRETS_KEK=…          # required to seed encrypted outbound secrets
+# # or Redis Cloud: COOP_REDIS_URL='rediss://default:PASSWORD@…' + COOP_REQUIRE_REDIS=1
 # optional: MAS_BASE_URL=http://127.0.0.1:8000
 # optional: COOP_FLEETS_JSON='[…]'   # else demo fleet "procurement" when sequencer on
 # optional: COOP_PROCUREMENT_ORCHESTRATOR=0  # disable in-hub sequencer

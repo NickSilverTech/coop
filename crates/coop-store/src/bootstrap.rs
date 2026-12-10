@@ -1,35 +1,39 @@
-//! Wire Redis Cloud / Iris into gateway auth + orchestrator config.
+//! Composition root — wires config → connectivity → auth/agents/fleets.
+//! Does not implement Redis ops or env parsing itself (SRP).
 
-use crate::client::{require_redis_from_env, CoopStore};
+use crate::auth::AuthStore;
+use crate::config::StoreConfig;
+use crate::connectivity::RedisConn;
+use crate::crypto::derive_kek;
+use crate::store::CoopStore;
 use anyhow::{bail, Result};
 use coop_application::OrchestratorConfig;
 use coop_identity::{IdentityAuth, JwtAuth, MtlsDirectory};
 use std::sync::Arc;
 
-/// Result of connecting Iris (or falling back to in-memory demo when allowed).
+/// Result of wiring Redis (or falling back to in-memory demo when allowed).
 pub struct BootstrappedStore {
     pub store: Option<Arc<CoopStore>>,
     pub auth: IdentityAuth,
     pub orch: OrchestratorConfig,
 }
 
-/// Load env orchestrator, connect Redis Cloud when configured, seed-if-empty, use Redis as SoT.
+/// Load env orchestrator + store config, connect Redis when configured, seed, prefer Redis as SoT.
 pub async fn bootstrap() -> Result<BootstrappedStore> {
     let env_orch = OrchestratorConfig::from_env()?;
-    let require = require_redis_from_env();
-    let store = CoopStore::from_env().await?;
+    let cfg = StoreConfig::from_env()?;
 
-    let Some(store) = store else {
-        if require {
+    let Some(url) = cfg.redis_url.clone() else {
+        if cfg.require_redis {
             bail!(
-                "COOP_REQUIRE_REDIS=1 but Redis is not configured. Set COOP_REDIS_URL \
-                 (rediss://… from Redis Cloud) or COOP_REDIS_HOST + COOP_REDIS_PASSWORD, \
-                 plus COOP_SECRETS_KEK"
+                "COOP_REQUIRE_REDIS=1 but COOP_REDIS_URL (or REDIS_URL) is unset. \
+                 Start Docker Redis (`docker compose up -d redis`) or set a Redis Cloud rediss:// URL, \
+                 plus COOP_SECRETS_KEK when seeding agent secrets"
             );
         }
         tracing::warn!(
-            "Redis unset — using in-memory demo auth (dev only). For production set \
-             COOP_REDIS_URL=rediss://… and COOP_REQUIRE_REDIS=1"
+            "Redis unset — using in-memory demo auth (dev only). \
+             Set COOP_REDIS_URL=redis://127.0.0.1:6379/0 and optionally COOP_REQUIRE_REDIS=1"
         );
         let auth = IdentityAuth::from_env().await?;
         return Ok(BootstrappedStore {
@@ -39,43 +43,52 @@ pub async fn bootstrap() -> Result<BootstrappedStore> {
         });
     };
 
-    let store = Arc::new(store);
+    let conn = RedisConn::connect(&url).await?;
+    let kek = match &cfg.secrets_kek {
+        Some(raw) => Some(derive_kek(raw)?),
+        None => None,
+    };
+    let store = Arc::new(CoopStore::new(conn, kek));
     store.seed_if_empty(&env_orch).await?;
 
+    let auth_store = Arc::new(store.auth());
+    let identity = build_identity_auth(auth_store).await?;
+
+    let mut backends = store.agents().list_agents().await?;
+    if backends.is_empty() {
+        tracing::warn!("Redis has no agents — falling back to env OrchestratorConfig backends");
+        backends = env_orch.backends.clone();
+    }
+
+    let mut fleets = store.fleets().list_fleets().await?;
+    if fleets.is_empty() {
+        tracing::warn!("Redis has no fleets — falling back to env fleets");
+        fleets = env_orch.fleets.clone();
+    }
+
+    Ok(BootstrappedStore {
+        store: Some(store),
+        auth: identity,
+        orch: OrchestratorConfig { backends, fleets },
+    })
+}
+
+/// Build IdentityAuth from the auth layer only (not from CoopStore facade).
+async fn build_identity_auth(auth_store: Arc<AuthStore>) -> Result<IdentityAuth> {
     let jwt = JwtAuth::from_env().await?;
     let mtls: Option<Arc<dyn coop_identity::MtlsLookup>> =
         if MtlsDirectory::mtls_proxy_headers_enabled() {
-            tracing::info!("mTLS proxy-header AuthN enabled (Redis Iris bindings)");
-            Some(store.clone() as Arc<dyn coop_identity::MtlsLookup>)
+            tracing::info!("mTLS proxy-header AuthN enabled (Redis auth bindings)");
+            Some(auth_store.clone() as Arc<dyn coop_identity::MtlsLookup>)
         } else {
             None
         };
     if jwt.is_some() {
         tracing::info!("OIDC/OAuth2 JWT AuthN enabled");
     }
-
-    let auth = IdentityAuth::with_lookups(
-        store.clone() as Arc<dyn coop_identity::SharedSecretLookup>,
+    Ok(IdentityAuth::with_lookups(
+        auth_store as Arc<dyn coop_identity::SharedSecretLookup>,
         jwt,
         mtls,
-    );
-
-    let mut backends = store.list_agents().await?;
-    if backends.is_empty() {
-        tracing::warn!("Redis has no agents — falling back to env OrchestratorConfig backends");
-        backends = env_orch.backends.clone();
-    }
-
-    let mut fleets = store.list_fleets().await?;
-    if fleets.is_empty() {
-        tracing::warn!("Redis has no fleets — falling back to env fleets");
-        fleets = env_orch.fleets.clone();
-    }
-
-    let orch = OrchestratorConfig { backends, fleets };
-    Ok(BootstrappedStore {
-        store: Some(store),
-        auth,
-        orch,
-    })
+    ))
 }

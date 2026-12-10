@@ -81,7 +81,7 @@ async fn main() -> Result<()> {
 
 async fn list_fleets(State(state): State<AppState>) -> impl IntoResponse {
     if let Some(store) = &state.store {
-        match store.list_fleets().await {
+        match store.fleets().list_fleets().await {
             Ok(fleets) => return Json(serde_json::json!({ "fleets": fleets })),
             Err(e) => tracing::warn!(error = %e, "Redis fleet list failed; using memory"),
         }
@@ -94,7 +94,7 @@ async fn get_fleet(
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> impl IntoResponse {
     if let Some(store) = &state.store {
-        match store.get_fleet(&id).await {
+        match store.fleets().get_fleet(&id).await {
             Ok(Some(f)) => return Json(serde_json::json!(f)).into_response(),
             Ok(None) => {}
             Err(e) => tracing::warn!(error = %e, "Redis get fleet failed; using memory"),
