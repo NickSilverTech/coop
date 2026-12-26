@@ -68,6 +68,13 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
   -d '{"kind":"mcp","id":"pipeworx","base_url":"https://gateway.pipeworx.io/open-contracting","auth_secret":"'"${PIPEWORX_API_KEY:-anonymous}"'","auth_style":"bearer","fleet_id":"procurement"}'
 ```
 
+Read a stored result or run (Redis required):
+
+```bash
+curl -sS "$COOP_URL/results/$TASK_ID" -H "Authorization: Bearer $COOP_API_KEY"
+curl -sS "$COOP_URL/runs/$WORKFLOW_ID" -H "Authorization: Bearer $COOP_API_KEY"
+```
+
 ### Identity admin examples (Redis required, Admin + High assurance)
 
 ```bash
