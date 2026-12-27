@@ -139,11 +139,8 @@ impl IdentityAuth {
                 DenialReason::Unauthenticated
             );
         }
-        let agent_ids: Vec<_> = candidates
-            .iter()
-            .map(|(p, _)| p.agent_id.as_str())
-            .collect();
-        if agent_ids.windows(2).any(|w| w[0] != w[1]) {
+        let first_agent = &candidates[0].0.agent_id;
+        if candidates.iter().any(|(p, _)| p.agent_id != *first_agent) {
             bail!(
                 "conflicting credentials ({})",
                 DenialReason::CredentialInvalid
@@ -152,7 +149,13 @@ impl IdentityAuth {
 
         // Precedence when identities agree: mTLS → JWT → shared secret (insertion order).
         let (principal, proof) = candidates.into_iter().next().unwrap();
-        ensure_active(&principal)?;
+        if !principal.is_active() {
+            bail!(
+                "principal {} disabled ({})",
+                principal.agent_id,
+                DenialReason::PrincipalDisabled
+            );
+        }
         Ok((principal, proof))
     }
 
@@ -199,15 +202,4 @@ fn map_lookup_err(e: anyhow::Error) -> anyhow::Error {
     } else {
         anyhow!("identity unavailable: {e}")
     }
-}
-
-fn ensure_active(principal: &Principal) -> Result<()> {
-    if !principal.is_active() {
-        bail!(
-            "principal {} disabled ({})",
-            principal.agent_id,
-            DenialReason::PrincipalDisabled
-        );
-    }
-    Ok(())
 }

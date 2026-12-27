@@ -14,6 +14,17 @@ pub struct ApiKeyDirectory {
     revoked: HashSet<String>,
 }
 
+fn demo_principal(agent_id: &str, role: Role, fleet_ids: &[&str]) -> Principal {
+    Principal {
+        agent_id: agent_id.into(),
+        tenant_id: "shared".into(),
+        roles: vec![role],
+        fleet_ids: fleet_ids.iter().map(|s| (*s).into()).collect(),
+        status: Default::default(),
+        identity_revision: 0,
+    }
+}
+
 impl ApiKeyDirectory {
     pub fn new() -> Self {
         Self::default()
@@ -28,58 +39,28 @@ impl ApiKeyDirectory {
         vec![
             (
                 "operator-demo-key".into(),
-                Principal {
-                    agent_id: "operator".into(),
-                    tenant_id: "shared".into(),
-                    roles: vec![Role::Operator],
-                    fleet_ids: vec![],
-                    status: Default::default(),
-                    identity_revision: 0,
-                },
+                demo_principal("operator", Role::Operator, &[]),
             ),
             (
                 "reader-demo-key".into(),
-                Principal {
-                    agent_id: "reader".into(),
-                    tenant_id: "shared".into(),
-                    roles: vec![Role::Reader],
-                    fleet_ids: vec![],
-                    status: Default::default(),
-                    identity_revision: 0,
-                },
+                demo_principal("reader", Role::Reader, &[]),
             ),
             (
                 "gateway-service-key".into(),
-                Principal {
-                    agent_id: "coop-gateway".into(),
-                    tenant_id: "shared".into(),
-                    roles: vec![Role::Service],
-                    // Explicit scoped grant — not blanket all-fleets (PLAN_AUTH_TRUST).
-                    fleet_ids: vec!["procurement".into()],
-                    status: Default::default(),
-                    identity_revision: 0,
-                },
+                demo_principal("coop-gateway", Role::Service, &["procurement"]),
             ),
             (
                 "admin-demo-key".into(),
-                Principal {
-                    agent_id: "coop-admin".into(),
-                    tenant_id: "shared".into(),
-                    roles: vec![Role::Admin],
-                    fleet_ids: vec![],
-                    status: Default::default(),
-                    identity_revision: 0,
-                },
+                demo_principal("coop-admin", Role::Admin, &[]),
             ),
         ]
     }
 
     pub fn demo() -> Self {
-        let mut d = Self::new();
-        for (key, principal) in Self::demo_entries() {
-            d.register(key, principal);
+        Self {
+            keys: Self::demo_entries().into_iter().collect(),
+            revoked: HashSet::new(),
         }
-        d
     }
 
     pub fn lookup_key(&self, token: &str) -> Option<Principal> {
@@ -140,6 +121,15 @@ impl SharedSecretLookup for ApiKeyDirectory {
     async fn by_agent_id(&self, agent_id: &str) -> Result<Option<Principal>> {
         Ok(self.find_by_agent_id(agent_id))
     }
+}
+
+pub(crate) fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get(name)?
+        .to_str()
+        .ok()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
 }
 
 pub(crate) fn bearer(headers: &HeaderMap) -> Option<&str> {

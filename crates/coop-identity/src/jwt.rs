@@ -3,7 +3,7 @@
 //! JWT validates iss/aud/sig/exp only. Authority comes from the Identity directory
 //! mapped by `sub` — token role claims are not authoritative (PLAN_AUTH_TRUST).
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use coop_domain::IdentityProof;
 use jsonwebtoken::jwk::Jwk;
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
@@ -48,23 +48,20 @@ pub struct ValidatedJwt {
 impl JwtAuth {
     /// `COOP_OIDC_ISSUER` + (`COOP_OIDC_HS256_SECRET` or `COOP_OIDC_JWKS_URL` / JWKS at issuer).
     pub async fn from_env() -> Result<Option<Self>> {
-        let Ok(issuer) = env::var("COOP_OIDC_ISSUER") else {
+        let Some(issuer) = env::var("COOP_OIDC_ISSUER")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        else {
             return Ok(None);
         };
-        if issuer.trim().is_empty() {
-            return Ok(None);
-        }
         let audience = env::var("COOP_OIDC_AUDIENCE").unwrap_or_else(|_| "coop-gateway".into());
 
-        if let Ok(secret) = env::var("COOP_OIDC_HS256_SECRET") {
-            if !secret.is_empty() {
-                return Ok(Some(Self {
-                    issuer,
-                    audience,
-                    keys: vec![DecodingKey::from_secret(secret.as_bytes())],
-                    alg: Algorithm::HS256,
-                }));
-            }
+        if let Some(secret) = env::var("COOP_OIDC_HS256_SECRET")
+            .ok()
+            .filter(|s| !s.is_empty())
+        {
+            return Ok(Some(Self::hs256(issuer, audience, secret.as_bytes())));
         }
 
         let jwks_url = env::var("COOP_OIDC_JWKS_URL")
@@ -100,33 +97,23 @@ impl JwtAuth {
         validation.set_audience(&[&self.audience]);
 
         let mut last_err = None;
-        let data = {
-            let mut decoded = None;
-            for key in &self.keys {
-                match decode::<Claims>(token, key, &validation) {
-                    Ok(d) => {
-                        decoded = Some(d);
-                        break;
-                    }
-                    Err(e) => last_err = Some(e),
+        for key in &self.keys {
+            match decode::<Claims>(token, key, &validation) {
+                Ok(data) => {
+                    return Ok(ValidatedJwt {
+                        proof: classify_proof(&data.claims),
+                        subject: data.claims.sub,
+                    });
                 }
+                Err(e) => last_err = Some(e),
             }
-            decoded.ok_or_else(|| {
-                anyhow!(
-                    "JWT validation failed: {}",
-                    last_err
-                        .map(|e| e.to_string())
-                        .unwrap_or_else(|| "no keys".into())
-                )
-            })?
-        };
-
-        let claims = data.claims;
-        let proof = classify_proof(&claims);
-        Ok(ValidatedJwt {
-            subject: claims.sub,
-            proof,
-        })
+        }
+        bail!(
+            "JWT validation failed: {}",
+            last_err
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "no keys".into())
+        )
     }
 }
 
