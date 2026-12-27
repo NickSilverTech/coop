@@ -47,6 +47,92 @@
         <pre class="probes" id="probe-out">Checking /health and /ready…</pre>
       </section>
 
+      <section class="arch" aria-labelledby="arch-heading">
+        <div class="demo-header">
+          <h2 id="arch-heading">Architecture</h2>
+          <span class="demo-badge">AuthN · Assurance · One-Hop Routing</span>
+        </div>
+        <div class="arch-diagram" role="img" aria-label="Coop A2A architecture diagram">
+          <svg viewBox="0 0 860 230" width="100%" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#666" />
+              </marker>
+            </defs>
+
+            <!-- Caller / Guard -->
+            <rect x="12" y="42" width="150" height="146" rx="6" class="node" />
+            <text x="87" y="66" class="node-title">Caller / Browser</text>
+            <text x="87" y="88" class="node-sub">OIDC JWT · mTLS · API Key</text>
+            <line x1="26" y1="102" x2="148" y2="102" class="divider" />
+            <text x="87" y="124" class="node-accent">Agent Customs v1.3</text>
+            <text x="87" y="142" class="node-sub">Partner + PII Guard</text>
+            <text x="87" y="164" class="node-sub">BYOK stays in browser</text>
+
+            <!-- Arrow Caller -> Gateway -->
+            <line x1="162" y1="115" x2="196" y2="115" class="edge" marker-end="url(#arrow)" />
+
+            <!-- Coop Gateway -->
+            <rect x="200" y="18" width="270" height="194" rx="6" class="node node-core" />
+            <text x="335" y="42" class="node-title">coop-gateway (coop-a2a)</text>
+            <rect x="216" y="56" width="238" height="38" rx="4" class="subnode" />
+            <text x="335" y="73" class="node-sub">1. AuthN + AssuranceLevel (coop-identity)</text>
+            <text x="335" y="87" class="node-muted">Low · Medium · High (proof != authority)</text>
+
+            <rect x="216" y="102" width="238" height="38" rx="4" class="subnode" />
+            <text x="335" y="119" class="node-sub">2. RBAC Scope + Fleet Roster (coop-domain)</text>
+            <text x="335" y="133" class="node-muted">Fail-closed · Tenant alignment · Audit</text>
+
+            <rect x="216" y="148" width="238" height="48" rx="4" class="subnode" />
+            <text x="335" y="166" class="node-sub">3. One-Hop Router (coop-registry)</text>
+            <text x="335" y="182" class="node-muted">Lindle · MAS · MCP · A2A Peer · Recipes</text>
+
+            <!-- Arrows Gateway -> Persistence & Backends -->
+            <line x1="470" y1="68" x2="516" y2="54" class="edge" marker-end="url(#arrow)" />
+            <line x1="470" y1="168" x2="516" y2="168" class="edge" marker-end="url(#arrow)" />
+
+            <!-- Persistence + Optional Temporal -->
+            <rect x="520" y="18" width="160" height="82" rx="6" class="node" />
+            <text x="600" y="42" class="node-title">coop-store (Redis)</text>
+            <text x="600" y="61" class="node-sub">Principals · Creds · Fleets</text>
+            <text x="600" y="77" class="node-sub">KEK Secrets · Audit Stream</text>
+
+            <rect x="692" y="18" width="156" height="82" rx="6" class="node node-dashed" />
+            <text x="770" y="42" class="node-title">coop-temporal</text>
+            <text x="770" y="61" class="node-sub">Optional Durable Waits</text>
+            <text x="770" y="77" class="node-sub">Timers · GateDecision</text>
+
+            <!-- Backends -->
+            <rect x="520" y="118" width="328" height="94" rx="6" class="node" />
+            <text x="684" y="142" class="node-title">Connected Backends (/agents/connect)</text>
+            <text x="684" y="164" class="node-sub">Lindle (AgentsHttp / Deals) · MAS (Vote / Negotiate)</text>
+            <text x="684" y="182" class="node-sub">MCP Servers (tools/list) · A2A Peers</text>
+            <text x="684" y="198" class="node-muted">Custom routes supported · Langfuse OTEL spans</text>
+          </svg>
+        </div>
+
+        <details class="arch-details">
+          <summary>Architecture, Trust Model &amp; Crate Map</summary>
+          <div class="arch-grid">
+            <div>
+              <h3>Trust &amp; Security</h3>
+              <ul>
+                <li><strong>Fail-closed AuthZ:</strong> <code>AssuranceLevel</code> (Low/Medium/High) is derived from proof, never roles.</li>
+                <li><strong>Human/Agent Gates:</strong> <code>Scope::FleetRunSignal</code> requires Medium+ assurance and active fleet membership.</li>
+                <li><strong>Browser Guard:</strong> Agent Customs checks partners and blocks card/key leaks; BYOK keys never leave the browser.</li>
+              </ul>
+            </div>
+            <div>
+              <h3>API &amp; Workspace Crates</h3>
+              <ul>
+                <li><strong>Endpoints:</strong> <code>POST /a2a</code>, <code>POST /agents/connect</code>, <code>GET|POST /fleets</code>, <code>POST /fleets/{id}/runs/{wf}/signal</code>.</li>
+                <li><strong>Crates:</strong> <code>coop-a2a</code> · <code>coop-domain</code> · <code>coop-identity</code> · <code>coop-registry</code> · <code>coop-store</code> · <code>coop-recipes</code> · <code>coop-temporal</code>.</li>
+              </ul>
+            </div>
+          </div>
+        </details>
+      </section>
+
       <section class="demo-panel" aria-labelledby="demo-heading">
         <div class="demo-header">
           <h2 id="demo-heading">Two-Role HITL Demo</h2>
