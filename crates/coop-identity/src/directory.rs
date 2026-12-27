@@ -1,6 +1,6 @@
 //! Shared-secret / API-key AuthN.
 
-use crate::lookup::SharedSecretLookup;
+use crate::SharedSecretLookup;
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use coop_domain::{DenialReason, Principal, PrincipalStatus, Role};
@@ -153,8 +153,4 @@ pub(crate) fn bearer(headers: &HeaderMap) -> Option<&str> {
 
 pub(crate) fn api_key(headers: &HeaderMap) -> Option<&str> {
     headers.get("x-api-key")?.to_str().ok().map(str::trim)
-}
-
-pub fn credential_token(headers: &HeaderMap) -> Option<&str> {
-    bearer(headers).or_else(|| api_key(headers))
 }

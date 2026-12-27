@@ -43,7 +43,6 @@ struct Jwks {
 pub struct ValidatedJwt {
     pub subject: String,
     pub proof: IdentityProof,
-    pub issuer: String,
 }
 
 impl JwtAuth {
@@ -94,14 +93,6 @@ impl JwtAuth {
         }
     }
 
-    pub fn audience(&self) -> &str {
-        &self.audience
-    }
-
-    pub fn issuer(&self) -> &str {
-        &self.issuer
-    }
-
     /// Validate signature / iss / aud / exp. Does **not** invent roles from claims.
     pub fn validate(&self, token: &str) -> Result<ValidatedJwt> {
         let mut validation = Validation::new(self.alg);
@@ -135,7 +126,6 @@ impl JwtAuth {
         Ok(ValidatedJwt {
             subject: claims.sub,
             proof,
-            issuer: self.issuer.clone(),
         })
     }
 }
@@ -155,16 +145,12 @@ fn classify_proof(claims: &Claims) -> IdentityProof {
     }
 }
 
-fn looks_like_jwt(token: &str) -> bool {
+pub(crate) fn is_jwt_bearer(token: &str) -> bool {
     let mut parts = token.split('.');
     parts.next().is_some()
         && parts.next().is_some()
         && parts.next().is_some()
         && parts.next().is_none()
-}
-
-pub(crate) fn is_jwt_bearer(token: &str) -> bool {
-    looks_like_jwt(token)
 }
 
 async fn fetch_jwks_keys(url: &str) -> Result<Vec<DecodingKey>> {

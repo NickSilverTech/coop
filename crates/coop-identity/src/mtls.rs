@@ -1,6 +1,6 @@
 //! mTLS via TLS-terminator proxy headers.
 
-use crate::lookup::MtlsLookup;
+use crate::MtlsLookup;
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use coop_domain::{Principal, Role};
@@ -79,22 +79,6 @@ impl MtlsDirectory {
         let cn = extract_cn(subject).unwrap_or(subject);
         Ok(Some(cn.to_string()))
     }
-
-    /// `Ok(None)` if headers do not indicate a verified client cert.
-    pub fn try_authenticate(&self, headers: &HeaderMap) -> Result<Option<Principal>> {
-        let Some(resolved) = Self::verified_subject(headers)? else {
-            return Ok(None);
-        };
-        self.by_subject
-            .get(&resolved)
-            .cloned()
-            .or_else(|| {
-                // Also try full DN if CN lookup failed and headers had DN.
-                subject(headers).and_then(|dn| self.by_subject.get(dn).cloned())
-            })
-            .map(Some)
-            .ok_or_else(|| anyhow!("mTLS subject `{resolved}` not registered"))
-    }
 }
 
 #[async_trait]
@@ -106,7 +90,6 @@ impl MtlsLookup for MtlsDirectory {
 
 fn verified(headers: &HeaderMap) -> bool {
     eq(headers, "x-ssl-client-verify", "SUCCESS")
-        || eq(headers, "x-ssl-client-verify", "success")
         || eq(headers, "x-forwarded-tls-client-cert-verify", "SUCCESS")
         || eq(headers, "x-client-cert-verified", "true")
         || eq(headers, "x-client-cert-verified", "1")

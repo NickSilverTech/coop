@@ -2,8 +2,8 @@
 
 use crate::directory::{api_key, bearer, ApiKeyDirectory};
 use crate::jwt::{is_jwt_bearer, JwtAuth};
-use crate::lookup::{MtlsLookup, SharedSecretLookup};
 use crate::mtls::MtlsDirectory;
+use crate::{MtlsLookup, SharedSecretLookup};
 use anyhow::{anyhow, bail, Result};
 use coop_domain::{
     AssuranceLevel, AuthenticationEvidence, AuthorizationDecision, DenialReason, IdentityProof,
@@ -120,32 +120,17 @@ impl IdentityAuth {
         }
 
         // Resolve every presented shared-secret independently (Bearer opaque + X-API-Key).
-        if let Some(token) = bearer_tok {
-            if !jwt_consumed_bearer {
-                let principal = self
-                    .keys
-                    .lookup(token)
-                    .await
-                    .map_err(map_lookup_err)?
-                    .ok_or_else(|| {
-                        anyhow!("invalid credentials ({})", DenialReason::CredentialInvalid)
-                    })?;
-                candidates.push((principal, IdentityProof::SharedSecret));
-            }
+        if let Some(token) = bearer_tok.filter(|_| !jwt_consumed_bearer) {
+            candidates.push((
+                self.resolve_shared_secret(token).await?,
+                IdentityProof::SharedSecret,
+            ));
         }
-        if let Some(token) = api_key(headers) {
-            // Skip duplicate when Bearer and X-API-Key are the same string.
-            if bearer_tok != Some(token) {
-                let principal = self
-                    .keys
-                    .lookup(token)
-                    .await
-                    .map_err(map_lookup_err)?
-                    .ok_or_else(|| {
-                        anyhow!("invalid credentials ({})", DenialReason::CredentialInvalid)
-                    })?;
-                candidates.push((principal, IdentityProof::SharedSecret));
-            }
+        if let Some(token) = api_key(headers).filter(|t| bearer_tok != Some(*t)) {
+            candidates.push((
+                self.resolve_shared_secret(token).await?,
+                IdentityProof::SharedSecret,
+            ));
         }
 
         if candidates.is_empty() {
@@ -169,6 +154,14 @@ impl IdentityAuth {
         let (principal, proof) = candidates.into_iter().next().unwrap();
         ensure_active(&principal)?;
         Ok((principal, proof))
+    }
+
+    async fn resolve_shared_secret(&self, token: &str) -> Result<Principal> {
+        self.keys
+            .lookup(token)
+            .await
+            .map_err(map_lookup_err)?
+            .ok_or_else(|| anyhow!("invalid credentials ({})", DenialReason::CredentialInvalid))
     }
 
     pub async fn authenticate_and_authorize(
