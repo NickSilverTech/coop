@@ -5,209 +5,258 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Coop — A2A auth hub and Worldwide Agentic Web MVP agent site."
+      content="Coop — A2A auth hub for the open agentic web."
     />
     <title>Coop</title>
     <link rel="stylesheet" href="./coop.css" />
   </head>
   <body>
-    <header class="top">
-      <div class="brand">
-        <h1>Coop</h1>
-        <p class="tagline">A2A auth hub for the open agentic web.</p>
-      </div>
-      <nav>
-        <a href="./agent-manifest.json">Manifest</a>
-        <a href="./coop_hub.network.json">Network</a>
-        <a href="./.well-known/agent.json">Agent Card</a>
-        <a href="./health">Health</a>
-        <a href="https://github.com/PiotrZak/coop">GitHub</a>
-      </nav>
-    </header>
+    <div class="page">
+      <header class="nav">
+        <nav>
+          <a href="#architecture">Architecture</a>
+          <a href="#spec">Spec</a>
+          <a href="./agent-manifest.json">Manifest</a>
+          <a href="./.well-known/agent.json">Agent Card</a>
+          <a href="https://github.com/PiotrZak/coop/blob/main/docs/API.md" target="_blank" rel="noreferrer">API Docs</a>
+          <a class="nav-cta" href="https://github.com/PiotrZak/coop" target="_blank" rel="noreferrer">GitHub</a>
+        </nav>
+      </header>
 
-    <main>
-      <section class="intro">
-        <p>
-          This origin is Coop: authenticate callers, enforce assurance and fleet
-          membership, and route one skill hop to Lindle, MAS, MCP, or A2A peers.
-        </p>
-        <ul class="facts" id="hub-facts">
-          <li>Identity · Registry · Routing · Optional Temporal HITL</li>
-          <li>
-            Adapters: <code>lindle</code> · <code>mas</code> · <code>mcp</code> ·
-            <code>a2a_peer</code>
-          </li>
-          <li>
-            Invoke: <code>POST /a2a</code> · Connect:
-            <code>POST /agents/connect</code>
-          </li>
-        </ul>
+      <main>
+        <section class="hero">
+          <div class="hero-copy">
+            <h1>Coop</h1>
+            <p class="tagline">A2A auth hub for the open agentic web.</p>
+          </div>
 
-        <div class="probe-list" id="probe-list" aria-live="polite">
-          <details class="probe probe-loading" id="probe-health">
-            <summary>
-              <span class="probe-dot" aria-hidden="true"></span>
-              <span class="probe-summary">
-                <code>GET /health</code>
-                <span class="probe-label">Gateway liveness · checking…</span>
-              </span>
-              <span class="probe-chevron" aria-hidden="true">▾</span>
-            </summary>
-            <div class="probe-body">
-              <a class="probe-open" href="./health" target="_blank" rel="noreferrer">Open /health ↗</a>
-              <pre>checking…</pre>
+          <div class="probes-wrap">
+            <p class="probes-url mono">
+              Live from <a id="origin-link" href="/">same-origin</a>
+            </p>
+            <div class="probes" aria-live="polite">
+              <details class="probe probe-loading" id="probe-health">
+                <summary>
+                  <span class="probe-dot" aria-hidden="true"></span>
+                  <span class="probe-summary">
+                    <code>GET /health</code>
+                    <span class="probe-label">Liveness · checking…</span>
+                  </span>
+                  <span class="probe-chevron" aria-hidden="true">▾</span>
+                </summary>
+                <div class="probe-body">
+                  <a class="probe-open" href="./health" target="_blank" rel="noreferrer">Open /health ↗</a>
+                  <pre>checking…</pre>
+                </div>
+              </details>
+
+              <details class="probe probe-loading" id="probe-ready">
+                <summary>
+                  <span class="probe-dot" aria-hidden="true"></span>
+                  <span class="probe-summary">
+                    <code>GET /ready</code>
+                    <span class="probe-label">Readiness · checking…</span>
+                  </span>
+                  <span class="probe-chevron" aria-hidden="true">▾</span>
+                </summary>
+                <div class="probe-body">
+                  <a class="probe-open" href="./ready" target="_blank" rel="noreferrer">Open /ready ↗</a>
+                  <pre>checking…</pre>
+                </div>
+              </details>
+
+              <details class="probe probe-connect">
+                <summary>
+                  <span class="probe-dot connect-dot" aria-hidden="true"></span>
+                  <span class="probe-summary">
+                    <code>POST /agents/connect</code>
+                    <span class="probe-label">Register an agent or MCP on a fleet</span>
+                  </span>
+                  <span class="probe-chevron" aria-hidden="true">▾</span>
+                </summary>
+                <div class="probe-body">
+                  <p class="probe-hint">
+                    Service/Admin key with <code>agent:register</code> (High assurance). Kinds:
+                    <code>lindle</code> (<code>agents_http</code>) · <code>mas</code> · <code>mcp</code> · <code>a2a_peer</code>
+                  </p>
+                  <pre id="connect-examples"></pre>
+                </div>
+              </details>
             </div>
-          </details>
+          </div>
+        </section>
 
-          <details class="probe probe-loading" id="probe-ready">
-            <summary>
-              <span class="probe-dot" aria-hidden="true"></span>
-              <span class="probe-summary">
-                <code>GET /ready</code>
-                <span class="probe-label">Redis &amp; connected adapters · checking…</span>
-              </span>
-              <span class="probe-chevron" aria-hidden="true">▾</span>
-            </summary>
-            <div class="probe-body">
-              <a class="probe-open" href="./ready" target="_blank" rel="noreferrer">Open /ready ↗</a>
-              <pre>checking…</pre>
+        <section id="architecture" class="architecture">
+          <h2>Architecture</h2>
+          <p>Authenticate once. Register an adapter. Route one skill hop.</p>
+          <div class="diagram-frame-wrap">
+            <svg
+              class="diagram-svg"
+              viewBox="0 0 720 230"
+              role="img"
+              aria-label="Caller authenticates at Coop, then routes to Lindle, MAS, MCP, or A2A peers"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <defs>
+                <marker
+                  id="arch-arrow"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 0 L 10 5 L 0 10 z" class="diagram-arrowhead" />
+                </marker>
+              </defs>
+
+              <rect x="16" y="80" width="110" height="60" rx="6" class="diagram-box" />
+              <text x="71" y="104" class="diagram-label">Caller</text>
+              <text x="71" y="122" class="diagram-sub">OIDC · mTLS · Key</text>
+              <line x1="126" y1="110" x2="168" y2="110" marker-end="url(#arch-arrow)" />
+
+              <rect x="176" y="36" width="300" height="148" rx="8" class="diagram-frame" />
+              <text x="326" y="56" class="diagram-caption">
+                Coop · AuthN → Registry → Route
+              </text>
+              <rect x="192" y="80" width="80" height="60" rx="6" class="diagram-box accent" />
+              <text x="232" y="104" class="diagram-label">Auth</text>
+              <text x="232" y="122" class="diagram-sub">Assurance</text>
+              <line x1="272" y1="110" x2="294" y2="110" marker-end="url(#arch-arrow)" />
+
+              <rect x="298" y="80" width="80" height="60" rx="6" class="diagram-box accent" />
+              <text x="338" y="104" class="diagram-label">Registry</text>
+              <text x="338" y="122" class="diagram-sub">Fleets</text>
+              <line x1="378" y1="110" x2="400" y2="110" marker-end="url(#arch-arrow)" />
+
+              <rect x="404" y="80" width="58" height="60" rx="6" class="diagram-box accent" />
+              <text x="433" y="114" class="diagram-label">Route</text>
+
+              <line x1="476" y1="100" x2="528" y2="58" marker-end="url(#arch-arrow)" />
+              <line x1="476" y1="110" x2="528" y2="110" marker-end="url(#arch-arrow)" />
+              <line x1="476" y1="120" x2="528" y2="162" marker-end="url(#arch-arrow)" />
+
+              <rect x="536" y="36" width="168" height="44" rx="6" class="diagram-box" />
+              <text x="620" y="54" class="diagram-label">lindle</text>
+              <text x="620" y="70" class="diagram-sub">AgentsHttp / Deals</text>
+
+              <rect x="536" y="88" width="168" height="44" rx="6" class="diagram-box" />
+              <text x="620" y="106" class="diagram-label">mas</text>
+              <text x="620" y="122" class="diagram-sub">MultiAgentSystem</text>
+
+              <rect x="536" y="140" width="168" height="44" rx="6" class="diagram-box" />
+              <text x="620" y="158" class="diagram-label">mcp / peer</text>
+              <text x="620" y="174" class="diagram-sub">POST /agents/connect</text>
+
+              <text x="326" y="210" class="diagram-sub">
+                coop-store (Redis) · optional coop-temporal (GateDecision HITL) · Agent Customs Guard
+              </text>
+            </svg>
+          </div>
+        </section>
+
+        <section class="demo-panel" aria-labelledby="demo-heading">
+          <div class="demo-header">
+            <h2 id="demo-heading">Two-Role HITL Demo</h2>
+            <span class="demo-badge">Synthetic Demo Data</span>
+          </div>
+          <p class="demo-sub">
+            Switch personas to test both sides of a Coop approval gate without a server key.
+          </p>
+          <div class="demo-controls">
+            <div class="persona-switch" role="group" aria-label="Persona Switch">
+              <button type="button" id="persona-requester" class="active">
+                Requester (Operator)
+              </button>
+              <button type="button" id="persona-approver">
+                Approver (Reviewer)
+              </button>
             </div>
-          </details>
-        </div>
-      </section>
+            <div class="gate-actions">
+              <button type="button" id="gate-start">Start contract.draft</button>
+              <button type="button" id="gate-approve">Approve</button>
+              <button type="button" id="gate-changes">Request Changes</button>
+              <button type="button" id="gate-reject">Reject</button>
+            </div>
+          </div>
+          <pre class="demo-out" id="demo-out"></pre>
+        </section>
 
-      <section class="arch" aria-labelledby="arch-heading">
-        <div class="demo-header">
-          <h2 id="arch-heading">Architecture</h2>
-          <span class="demo-badge">AuthN · Assurance · One-Hop Routing</span>
-        </div>
-        <div class="arch-diagram" role="img" aria-label="Coop A2A architecture diagram">
-          <svg viewBox="0 0 860 230" width="100%" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#666" />
-              </marker>
-            </defs>
-
-            <!-- Caller / Guard -->
-            <rect x="12" y="42" width="150" height="146" rx="6" class="node" />
-            <text x="87" y="66" class="node-title">Caller / Browser</text>
-            <text x="87" y="88" class="node-sub">OIDC JWT · mTLS · API Key</text>
-            <line x1="26" y1="102" x2="148" y2="102" class="divider" />
-            <text x="87" y="124" class="node-accent">Agent Customs v1.3</text>
-            <text x="87" y="142" class="node-sub">Partner + PII Guard</text>
-            <text x="87" y="164" class="node-sub">BYOK stays in browser</text>
-
-            <!-- Arrow Caller -> Gateway -->
-            <line x1="162" y1="115" x2="196" y2="115" class="edge" marker-end="url(#arrow)" />
-
-            <!-- Coop Gateway -->
-            <rect x="200" y="18" width="270" height="194" rx="6" class="node node-core" />
-            <text x="335" y="42" class="node-title">coop-gateway (coop-a2a)</text>
-            <rect x="216" y="56" width="238" height="38" rx="4" class="subnode" />
-            <text x="335" y="73" class="node-sub">1. AuthN + AssuranceLevel (coop-identity)</text>
-            <text x="335" y="87" class="node-muted">Low · Medium · High (proof != authority)</text>
-
-            <rect x="216" y="102" width="238" height="38" rx="4" class="subnode" />
-            <text x="335" y="119" class="node-sub">2. RBAC Scope + Fleet Roster (coop-domain)</text>
-            <text x="335" y="133" class="node-muted">Fail-closed · Tenant alignment · Audit</text>
-
-            <rect x="216" y="148" width="238" height="48" rx="4" class="subnode" />
-            <text x="335" y="166" class="node-sub">3. One-Hop Router (coop-registry)</text>
-            <text x="335" y="182" class="node-muted">Lindle · MAS · MCP · A2A Peer · Recipes</text>
-
-            <!-- Arrows Gateway -> Persistence & Backends -->
-            <line x1="470" y1="68" x2="516" y2="54" class="edge" marker-end="url(#arrow)" />
-            <line x1="470" y1="168" x2="516" y2="168" class="edge" marker-end="url(#arrow)" />
-
-            <!-- Persistence + Optional Temporal -->
-            <rect x="520" y="18" width="160" height="82" rx="6" class="node" />
-            <text x="600" y="42" class="node-title">coop-store (Redis)</text>
-            <text x="600" y="61" class="node-sub">Principals · Creds · Fleets</text>
-            <text x="600" y="77" class="node-sub">KEK Secrets · Audit Stream</text>
-
-            <rect x="692" y="18" width="156" height="82" rx="6" class="node node-dashed" />
-            <text x="770" y="42" class="node-title">coop-temporal</text>
-            <text x="770" y="61" class="node-sub">Optional Durable Waits</text>
-            <text x="770" y="77" class="node-sub">Timers · GateDecision</text>
-
-            <!-- Backends -->
-            <rect x="520" y="118" width="328" height="94" rx="6" class="node" />
-            <text x="684" y="142" class="node-title">Connected Backends (/agents/connect)</text>
-            <text x="684" y="164" class="node-sub">Lindle (AgentsHttp / Deals) · MAS (Vote / Negotiate)</text>
-            <text x="684" y="182" class="node-sub">MCP Servers (tools/list) · A2A Peers</text>
-            <text x="684" y="198" class="node-muted">Custom routes supported · Langfuse OTEL spans</text>
-          </svg>
-        </div>
-
-        <details class="arch-details">
-          <summary>Architecture, Trust Model &amp; Crate Map</summary>
-          <div class="arch-grid">
+        <section id="spec" class="spec">
+          <div class="spec-head">
             <div>
-              <h3>Trust &amp; Security</h3>
-              <ul>
-                <li><strong>Fail-closed AuthZ:</strong> <code>AssuranceLevel</code> (Low/Medium/High) is derived from proof, never roles.</li>
-                <li><strong>Human/Agent Gates:</strong> <code>Scope::FleetRunSignal</code> requires Medium+ assurance and active fleet membership.</li>
-                <li><strong>Browser Guard:</strong> Agent Customs checks partners and blocks card/key leaks; BYOK keys never leave the browser.</li>
-              </ul>
+              <h2>Specification</h2>
+              <p>Worldwide Agentic Web — MVP Profile 0.3</p>
             </div>
-            <div>
-              <h3>API &amp; Workspace Crates</h3>
-              <ul>
-                <li><strong>Endpoints:</strong> <code>POST /a2a</code>, <code>POST /agents/connect</code>, <code>GET|POST /fleets</code>, <code>POST /fleets/{id}/runs/{wf}/signal</code>.</li>
-                <li><strong>Crates:</strong> <code>coop-a2a</code> · <code>coop-domain</code> · <code>coop-identity</code> · <code>coop-registry</code> · <code>coop-store</code> · <code>coop-recipes</code> · <code>coop-temporal</code>.</li>
-              </ul>
-            </div>
+            <a
+              href="https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Full document →
+            </a>
           </div>
-        </details>
-      </section>
+          <table>
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>Minimum</th>
+                <th>Coop</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Portable network</td>
+                <td>Resolved HOCON / JSON network artifact</td>
+                <td><code>coop_hub.network.json</code></td>
+              </tr>
+              <tr>
+                <td>Trust &amp; AuthZ</td>
+                <td>Proof-independent assurance + RBAC</td>
+                <td><code>AssuranceLevel</code> · <code>Scope</code> · Fleet roster</td>
+              </tr>
+              <tr>
+                <td>Dynamic adapters</td>
+                <td>Runtime registration &amp; discovery</td>
+                <td><code>POST /agents/connect</code> · MCP <code>tools/list</code></td>
+              </tr>
+              <tr>
+                <td>Web publication</td>
+                <td>Manifest, peer links, CORS</td>
+                <td><code>agent-manifest.json</code> · <code>links.json</code></td>
+              </tr>
+              <tr>
+                <td>Client guard</td>
+                <td>Partner verification &amp; PII protection</td>
+                <td>Agent Customs v1.3 · BYOK browser-only</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </main>
 
-      <section class="demo-panel" aria-labelledby="demo-heading">
-        <div class="demo-header">
-          <h2 id="demo-heading">Two-Role HITL Demo</h2>
-          <span class="demo-badge">Synthetic Demo Data</span>
-        </div>
-        <p>
-          Test both sides of a Coop + LangGraph approval gate without a server
-          key: start a draft as <strong>Requester</strong>, then switch to
-          <strong>Approver</strong> to submit a <code>GateDecision</code>.
-        </p>
-        <div class="demo-controls">
-          <div class="persona-switch" role="group" aria-label="Persona Switch">
-            <button type="button" id="persona-requester" class="active">
-              Persona: Requester (Operator)
-            </button>
-            <button type="button" id="persona-approver">
-              Persona: Approver (Reviewer)
-            </button>
-          </div>
-          <div class="gate-actions">
-            <button type="button" id="gate-start">Start contract.draft</button>
-            <button type="button" id="gate-approve">Approve</button>
-            <button type="button" id="gate-changes">Request Changes</button>
-            <button type="button" id="gate-reject">Reject</button>
-          </div>
-        </div>
-        <pre class="probes" id="demo-out"></pre>
-      </section>
-
-    </main>
-
-    <footer>
-      <span>Coop gateway · AuthN · Assurance · One-Hop A2A</span>
-      <a
-        href="https://montbaga.github.io/agent-customs/?inspect=https://coop-a2a-ukddwnxkhq-lm.a.run.app/"
+      <footer>
+        <span>Coop</span>
+        <a
+          href="https://montbaga.github.io/agent-customs/?inspect=https://coop-a2a-ukddwnxkhq-lm.a.run.app/"
+          target="_blank"
+          rel="noreferrer"
         ><img
           src="https://montbaga.github.io/agent-customs/badge.svg"
           alt="Protected by Agent Customs"
           width="174"
           height="34"
-      /></a>
-      <a
-        href="https://github.com/PiotrZak/coop/blob/main/docs/API.md"
-        >API Docs</a
-      >
-    </footer>
+        /></a>
+        <a
+          href="https://cognizant-agenticweb.devpost.com/"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Open Agentic Web Challenge
+        </a>
+      </footer>
+    </div>
 
     <script
       type="module"
@@ -219,6 +268,39 @@
       import { App } from './page.js'
 
       const base = window.location.origin
+      const originLink = document.getElementById('origin-link')
+      if (originLink) {
+        originLink.href = base
+        originLink.textContent = base
+      }
+
+      const connectPre = document.getElementById('connect-examples')
+      if (connectPre) {
+        connectPre.textContent = `# Lindle (lindle / agents_http)
+curl -sS -X POST "${base}/agents/connect" \\
+  -H "Authorization: Bearer $COOP_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "kind": "lindle",
+    "base_url": "https://agents.example",
+    "auth_secret": "…",
+    "fleet_id": "procurement"
+  }'
+
+# MCP (auto-discovers tools/list)
+curl -sS -X POST "${base}/agents/connect" \\
+  -H "Authorization: Bearer $COOP_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "kind": "mcp",
+    "id": "pipeworx",
+    "base_url": "https://gateway.pipeworx.io/open-contracting",
+    "auth_secret": "",
+    "auth_style": "bearer",
+    "fleet_id": "procurement"
+  }'`
+      }
+
       async function loadProbe(elId, path, label) {
         const el = document.getElementById(elId)
         if (!el) return
@@ -235,14 +317,15 @@
           } catch {
             /* keep raw text */
           }
-          el.classList.remove('probe-loading')
+          el.classList.remove('probe-loading', 'probe-error')
+          el.classList.remove('probe-ok')
           el.classList.add(res.ok ? 'probe-ok' : 'probe-error')
           if (statusEl) {
             statusEl.textContent = `${label} · ${res.ok ? 'ok' : 'fail'} · ${res.status}`
           }
           if (pre) pre.textContent = formatted
         } catch (e) {
-          el.classList.remove('probe-loading')
+          el.classList.remove('probe-loading', 'probe-ok')
           el.classList.add('probe-error')
           if (statusEl) statusEl.textContent = `${label} · unreachable`
           if (pre) {
@@ -251,8 +334,12 @@
         }
       }
 
-      loadProbe('probe-health', '/health', 'Gateway liveness')
-      loadProbe('probe-ready', '/ready', 'Redis & connected adapters')
+      function refreshAllProbes() {
+        loadProbe('probe-health', '/health', 'Liveness')
+        loadProbe('probe-ready', '/ready', 'Readiness')
+      }
+      refreshAllProbes()
+      window.setInterval(refreshAllProbes, 15000)
 
       // Wire two-role synthetic HITL demo
       const demoOut = document.getElementById('demo-out')
