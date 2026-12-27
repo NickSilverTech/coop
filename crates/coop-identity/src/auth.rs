@@ -34,19 +34,6 @@ impl IdentityAuth {
         Self { keys, jwt, mtls }
     }
 
-    /// Demo / no-Redis: in-memory shared-secret keys.
-    pub async fn from_env() -> Result<Self> {
-        Self::from_lookups_env(Arc::new(ApiKeyDirectory::demo()), None).await
-    }
-
-    /// Shared construction: lookups (JWT/mTLS enabled explicitly via `with_lookups`).
-    pub async fn from_lookups_env(
-        keys: Arc<dyn SharedSecretLookup>,
-        mtls: Option<Arc<dyn MtlsLookup>>,
-    ) -> Result<Self> {
-        Ok(Self::with_lookups(keys, None, mtls))
-    }
-
     pub fn jwt_enabled(&self) -> bool {
         self.jwt.is_some()
     }

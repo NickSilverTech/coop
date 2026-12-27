@@ -203,15 +203,11 @@ mod tests {
     use crate::agent_backend::AgentRegistry;
     use crate::hub::HubService;
     use coop_domain::Fleet;
-    use coop_identity::{ApiKeyDirectory, IdentityAuth, MtlsDirectory};
+    use coop_identity::{ApiKeyDirectory, IdentityAuth};
     use std::sync::{Arc, RwLock};
 
     fn ready_state(temporal_address: &str) -> AppState {
-        let auth = Arc::new(IdentityAuth::new(
-            ApiKeyDirectory::demo(),
-            None,
-            Some(MtlsDirectory::demo()),
-        ));
+        let auth = Arc::new(IdentityAuth::new(ApiKeyDirectory::new(), None, None));
         let fleets = Arc::new(RwLock::new(vec![Fleet::new("procurement")]));
         let hub = HubService::new(auth.clone(), AgentRegistry::default(), fleets.clone());
         AppState {
@@ -276,11 +272,7 @@ mod tests {
             axum::serve(listener, app).await.ok();
         });
 
-        let auth = Arc::new(IdentityAuth::new(
-            ApiKeyDirectory::demo(),
-            None,
-            Some(MtlsDirectory::demo()),
-        ));
+        let auth = Arc::new(IdentityAuth::new(ApiKeyDirectory::new(), None, None));
         let fleets = Arc::new(RwLock::new(vec![Fleet::new("procurement")]));
         let registry = AgentRegistry::default();
         let mut cfg = mcp_config(

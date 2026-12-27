@@ -5,11 +5,10 @@ use redis::aio::ConnectionManager;
 use redis::Client;
 
 /// Env loading for the Redis store (`COOP_REDIS_URL` / `REDIS_URL`,
-/// `COOP_SECRETS_KEK`, `COOP_SEED_DEMO`, `COOP_RESULT_TTL_SECS`).
+/// `COOP_SECRETS_KEK`, `COOP_RESULT_TTL_SECS`).
 #[derive(Debug, Clone, Default)]
 pub struct StoreConfig {
     pub redis_url: Option<String>,
-    pub seed_demo: bool,
     pub secrets_kek: Option<String>,
     pub result_ttl_secs: Option<u64>,
 }
@@ -18,7 +17,6 @@ impl StoreConfig {
     pub fn from_env() -> Result<Self> {
         Ok(Self {
             redis_url: env_nonempty("COOP_REDIS_URL").or_else(|| env_nonempty("REDIS_URL")),
-            seed_demo: env_flag("COOP_SEED_DEMO", false),
             secrets_kek: env_nonempty("COOP_SECRETS_KEK"),
             result_ttl_secs: env_nonempty("COOP_RESULT_TTL_SECS").and_then(|s| s.parse().ok()),
         })
@@ -30,17 +28,6 @@ fn env_nonempty(var: &str) -> Option<String> {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-}
-
-fn env_flag(var: &str, default: bool) -> bool {
-    let Ok(raw) = std::env::var(var) else {
-        return default;
-    };
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" => true,
-        "0" | "false" => false,
-        _ => default,
-    }
 }
 
 /// Live Redis connection (local Docker or Redis Cloud).

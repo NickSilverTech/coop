@@ -3,7 +3,7 @@
 use crate::{MtlsLookup, SharedSecretLookup};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
-use coop_domain::{DenialReason, IdentityProof, Principal, PrincipalStatus, Role};
+use coop_domain::{DenialReason, IdentityProof, Principal, PrincipalStatus};
 use http::header::{HeaderMap, AUTHORIZATION};
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
@@ -41,17 +41,6 @@ pub struct ApiKeyDirectory {
     revoked: HashSet<String>,
 }
 
-fn demo_principal(agent_id: &str, role: Role, fleet_ids: &[&str]) -> Principal {
-    Principal {
-        agent_id: agent_id.into(),
-        tenant_id: "shared".into(),
-        roles: vec![role],
-        fleet_ids: fleet_ids.iter().map(|s| (*s).into()).collect(),
-        status: Default::default(),
-        identity_revision: 0,
-    }
-}
-
 impl ApiKeyDirectory {
     pub fn new() -> Self {
         Self::default()
@@ -59,35 +48,6 @@ impl ApiKeyDirectory {
 
     pub fn register(&mut self, key: impl Into<String>, principal: Principal) {
         self.keys.insert(key.into(), principal);
-    }
-
-    /// Demo API keys used for local/dev and Redis seed-if-empty.
-    pub fn demo_entries() -> Vec<(String, Principal)> {
-        vec![
-            (
-                "operator-demo-key".into(),
-                demo_principal("operator", Role::Operator, &[]),
-            ),
-            (
-                "reader-demo-key".into(),
-                demo_principal("reader", Role::Reader, &[]),
-            ),
-            (
-                "gateway-service-key".into(),
-                demo_principal("coop-gateway", Role::Service, &["procurement"]),
-            ),
-            (
-                "admin-demo-key".into(),
-                demo_principal("coop-admin", Role::Admin, &[]),
-            ),
-        ]
-    }
-
-    pub fn demo() -> Self {
-        Self {
-            keys: Self::demo_entries().into_iter().collect(),
-            revoked: HashSet::new(),
-        }
     }
 
     pub fn lookup_key(&self, token: &str) -> Option<Principal> {
@@ -166,23 +126,12 @@ pub struct MtlsDirectory {
 }
 
 impl MtlsDirectory {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
     pub fn register(&mut self, subject_or_cn: impl Into<String>, principal: Principal) {
         self.by_subject.insert(subject_or_cn.into(), principal);
-    }
-
-    /// Demo CN bindings for local/dev and Redis seed-if-empty.
-    pub fn demo_entries() -> Vec<(String, Principal)> {
-        let p = demo_principal("operator", Role::Operator, &[]);
-        vec![
-            ("operator.agents.local".into(), p.clone()),
-            ("CN=operator.agents.local".into(), p),
-        ]
-    }
-
-    pub fn demo() -> Self {
-        Self {
-            by_subject: Self::demo_entries().into_iter().collect(),
-        }
     }
 
     /// True when the request carries proxy client-cert verify headers (possibly forged).

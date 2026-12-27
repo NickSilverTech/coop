@@ -206,12 +206,34 @@ mod tests {
         assert!(!is_authorization_denial(StatusCode::INTERNAL_SERVER_ERROR));
     }
 
+    fn test_auth() -> Arc<IdentityAuth> {
+        use coop_domain::{Principal, Role};
+        let mut keys = ApiKeyDirectory::new();
+        let entry = |id: &str, role: Role, fleets: &[&str]| Principal {
+            agent_id: id.into(),
+            tenant_id: "shared".into(),
+            roles: vec![role],
+            fleet_ids: fleets.iter().map(|s| (*s).into()).collect(),
+            status: Default::default(),
+            identity_revision: 0,
+        };
+        keys.register("operator-demo-key", entry("operator", Role::Operator, &[]));
+        keys.register("reader-demo-key", entry("reader", Role::Reader, &[]));
+        keys.register(
+            "gateway-service-key",
+            entry("coop-gateway", Role::Service, &["procurement"]),
+        );
+        keys.register("admin-demo-key", entry("coop-admin", Role::Admin, &[]));
+        let mut mtls = MtlsDirectory::new();
+        mtls.register(
+            "operator.agents.local",
+            entry("operator", Role::Operator, &[]),
+        );
+        Arc::new(IdentityAuth::new(keys, None, Some(mtls)))
+    }
+
     fn state() -> AppState {
-        let auth = Arc::new(IdentityAuth::new(
-            ApiKeyDirectory::demo(),
-            None,
-            Some(MtlsDirectory::demo()),
-        ));
+        let auth = test_auth();
         let fleets = Arc::new(RwLock::new(vec![]));
         AppState {
             public_url: "http://127.0.0.1:7090".into(),

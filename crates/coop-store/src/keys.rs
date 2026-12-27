@@ -100,10 +100,6 @@ pub fn audit_events() -> &'static str {
     "coop:audit:events"
 }
 
-pub fn seeded_marker() -> &'static str {
-    "coop:meta:seeded"
-}
-
 pub fn schema_marker() -> &'static str {
     "coop:meta:schema"
 }
