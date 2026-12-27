@@ -1,7 +1,8 @@
 name: "[PROD] Coop Cloud Run"
 
-# Gateway + Temporal worker. Secret *values* live in GCP Secret Manager (Terraform shells).
-# This workflow mounts them by secret id — do not paste Lindle secrets here.
+# Gateway + Temporal worker: build, push, and roll out new images only.
+# Terraform owns the services' config (runtime SA, env, secrets, CPU/memory, scaling,
+# public access, Artifact Registry). This workflow only swaps the image.
 
 on:
   push:
@@ -73,18 +74,18 @@ jobs:
           region: ${{ env.REGION }}
           image: ${{ env.IMAGE }}
           revision_traffic: LATEST=100
+
       # Image only. Runs only when Terraform manages the worker (TF_DEPLOY_TEMPORAL_WORKER=true).
       # A parked worker (min instances 0) stays parked; it just gets the new image.
       - name: Deploy Temporal worker
-        if: ${{ vars.TF_DEPLOY_TEMPORAL_WORKER == 'true' && (github.event_name == 'push' || inputs.deploy) }}
         id: worker
+        if: ${{ vars.TF_DEPLOY_TEMPORAL_WORKER == 'true' && (github.event_name == 'push' || inputs.deploy) }}
         uses: google-github-actions/deploy-cloudrun@v3
         with:
           service: ${{ env.WORKER_SERVICE }}
           region: ${{ env.REGION }}
           image: ${{ env.WORKER_IMAGE }}
           revision_traffic: LATEST=100
-          flags: "--service-account=${{ env.RUN_SA }} --port=8080 --no-allow-unauthenticated --cpu=1 --memory=512Mi --timeout=300"
 
       - name: Show URL
         if: ${{ github.event_name == 'push' || inputs.deploy }}
@@ -108,7 +109,7 @@ jobs:
           fi
           COMMIT_MSG=$(git log -1 --pretty=%s ${{ github.sha }} | sed 's/"/\\"/g')
           WORKER_LINE=""
-          if [ -n "${{ vars.TEMPORAL_ADDRESS }}" ]; then
+          if [ "${{ vars.TF_DEPLOY_TEMPORAL_WORKER }}" = "true" ]; then
             WORKER_LINE="\n• Worker service: \`${{ env.WORKER_SERVICE }}\`"
           fi
           PAYLOAD=$(cat <<EOF
