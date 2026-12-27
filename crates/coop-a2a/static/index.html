@@ -20,13 +20,10 @@
   <body>
     <div class="page">
       <header class="nav">
-        <a class="brand" href="#">
-          <span class="brand-dot" aria-hidden="true"></span>
-          <span>Coop</span>
-        </a>
         <nav>
           <a href="#architecture">Architecture</a>
           <a href="#auth">Auth</a>
+          <a href="#api-key">API Key</a>
           <a href="#roster">Roster</a>
           <a href="#spec">Spec</a>
           <a href="./agent-manifest.json">Manifest</a>
@@ -83,15 +80,81 @@
                   <span class="probe-dot connect-dot" aria-hidden="true"></span>
                   <span class="probe-summary">
                     <code>POST /agents/connect</code>
-                    <span class="probe-label">Register an agent or MCP on a fleet</span>
+                    <span class="probe-label">Try connecting your own MCP or agent on a fleet</span>
                   </span>
                   <span class="probe-chevron" aria-hidden="true">▾</span>
                 </summary>
                 <div class="probe-body">
-                  <p class="probe-hint">
-                    Service/Admin key with <code>agent:register</code> (High assurance). Kinds:
-                    <code>agents_http</code> (Lindle) · <code>mas</code> · <code>mcp</code> · <code>a2a_peer</code>
-                  </p>
+                  <div class="connect-note">
+                    <p>
+                      <strong>Quick setup:</strong> 1) Pick a preset or paste your MCP/agent URL · 2) Enter a <strong>Coop API Key</strong> with <code>agent:register</code> (<a href="#api-key">how to get one</a>) · 3) Click <strong>Connect to Coop</strong>.
+                    </p>
+                    <p>
+                      Anonymous MCPs (like Pipeworx) need no upstream secret. For Lindle, MAS, or A2A peers, add their <code>auth_secret</code> under Advanced options.
+                    </p>
+                  </div>
+                  <div class="connect-presets" role="group" aria-label="Adapter presets">
+                    <span class="connect-presets-label">Presets:</span>
+                    <button type="button" id="cf-preset-pipeworx">Pipeworx MCP</button>
+                    <button type="button" id="cf-preset-lindle">Lindle (agents_http)</button>
+                    <button type="button" id="cf-preset-mas">MAS</button>
+                    <button type="button" id="cf-preset-peer">A2A Peer</button>
+                  </div>
+                  <form class="connect-form" id="connect-form">
+                    <div class="connect-grid">
+                      <label>
+                        <span>Kind</span>
+                        <select id="cf-kind">
+                          <option value="mcp" selected>mcp</option>
+                          <option value="agents_http">agents_http (Lindle)</option>
+                          <option value="mas">mas</option>
+                          <option value="a2a_peer">a2a_peer</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>Base URL</span>
+                        <input
+                          id="cf-url"
+                          type="url"
+                          value="https://gateway.pipeworx.io/open-contracting"
+                          placeholder="https://your-mcp.example"
+                          required
+                        />
+                      </label>
+                      <label class="connect-span-2">
+                        <span>Coop API Key <em class="muted-inline">(Bearer · agent:register)</em></span>
+                        <input
+                          id="cf-coop-key"
+                          type="password"
+                          placeholder="Paste your Coop API key"
+                          autocomplete="off"
+                        />
+                      </label>
+                    </div>
+                    <details class="connect-advanced">
+                      <summary>Optional (Fleet ID, Upstream Secret)</summary>
+                      <div class="connect-grid connect-advanced-grid">
+                        <label>
+                          <span>Fleet ID</span>
+                          <input id="cf-fleet" type="text" value="procurement" placeholder="procurement" />
+                        </label>
+                        <label>
+                          <span>Upstream Secret <em id="cf-secret-hint">(optional for MCP)</em></span>
+                          <input
+                            id="cf-secret"
+                            type="password"
+                            placeholder="Optional for anonymous MCP"
+                            autocomplete="off"
+                          />
+                        </label>
+                      </div>
+                    </details>
+                    <div class="connect-actions">
+                      <button type="submit" class="btn-primary">Connect to Coop</button>
+                      <button type="button" id="cf-copy-curl">Copy curl</button>
+                    </div>
+                  </form>
+                  <pre class="connect-result" id="connect-result" hidden></pre>
                   <pre id="connect-examples"></pre>
                 </div>
               </details>
@@ -169,17 +232,15 @@
         <section id="auth" class="section">
           <div class="section-head">
             <h2>How Authentication Works</h2>
-            <p>
-              Coop brokers every agent-to-agent hop. Callers authenticate once to Coop and never hold upstream secrets.
-            </p>
+            <p>Authenticate once to Coop. Coop checks fleet membership and injects the target secret.</p>
           </div>
 
           <div class="diagram-frame-wrap">
             <svg
               class="diagram-svg"
-              viewBox="0 0 720 170"
+              viewBox="0 0 720 120"
               role="img"
-              aria-label="Four-step Coop authentication and broker flow"
+              aria-label="Caller authenticates to Coop, Coop checks fleet and injects target secret"
               xmlns="http://www.w3.org/2000/svg"
             >
               <defs>
@@ -196,81 +257,114 @@
                 </marker>
               </defs>
 
-              <rect x="16" y="40" width="150" height="76" rx="6" class="diagram-box" />
-              <text x="91" y="64" class="diagram-step">01 · INBOUND AUTHN</text>
-              <text x="91" y="83" class="diagram-label">Verify Caller</text>
-              <text x="91" y="100" class="diagram-sub">API Key · JWT · mTLS</text>
-              <line x1="166" y1="78" x2="192" y2="78" marker-end="url(#auth-arrow)" />
+              <rect x="24" y="28" width="170" height="60" rx="6" class="diagram-box" />
+              <text x="109" y="53" class="diagram-label">Caller</text>
+              <text x="109" y="71" class="diagram-sub">Key · JWT · mTLS</text>
+              <line x1="194" y1="58" x2="250" y2="58" marker-end="url(#auth-arrow)" />
 
-              <rect x="196" y="40" width="150" height="76" rx="6" class="diagram-box accent" />
-              <text x="271" y="64" class="diagram-step">02 · SCOPE &amp; TRUST</text>
-              <text x="271" y="83" class="diagram-label">Check Permission</text>
-              <text x="271" y="100" class="diagram-sub">Skill → Scope · Assurance</text>
-              <line x1="346" y1="78" x2="372" y2="78" marker-end="url(#auth-arrow)" />
+              <rect x="256" y="28" width="208" height="60" rx="6" class="diagram-box accent" />
+              <text x="360" y="53" class="diagram-label">Coop Gate</text>
+              <text x="360" y="71" class="diagram-sub">Scope + shared Fleet</text>
+              <line x1="464" y1="58" x2="520" y2="58" marker-end="url(#auth-arrow)" />
 
-              <rect x="376" y="40" width="150" height="76" rx="6" class="diagram-box accent" />
-              <text x="451" y="64" class="diagram-step">03 · FLEET GATE</text>
-              <text x="451" y="83" class="diagram-label">Verify Membership</text>
-              <text x="451" y="100" class="diagram-sub">Co-member or fleet_ids</text>
-              <line x1="526" y1="78" x2="552" y2="78" marker-end="url(#auth-arrow)" />
-
-              <rect x="556" y="40" width="148" height="76" rx="6" class="diagram-box mint" />
-              <text x="630" y="64" class="diagram-step">04 · OUTBOUND HOP</text>
-              <text x="630" y="83" class="diagram-label">Inject Secret</text>
-              <text x="630" y="100" class="diagram-sub">Bearer / mcp_secret</text>
-
-              <text x="360" y="146" class="diagram-sub">
-                Conflicting credentials rejected · JSON body agent_id ignored · coop_trust attached on response
-              </text>
+              <rect x="526" y="28" width="170" height="60" rx="6" class="diagram-box mint" />
+              <text x="611" y="53" class="diagram-label">Target Agent</text>
+              <text x="611" y="71" class="diagram-sub">Inject secret + coop_trust</text>
             </svg>
           </div>
+          <details class="explain">
+            <summary>
+              <span>How it works</span>
+              <span class="probe-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="explain-body">
+              <div class="explain-steps">
+                <div class="explain-step">
+                  <span class="explain-num mono">01 · INBOUND AUTHN</span>
+                  <h4>Verify Credential Once</h4>
+                  <p>
+                    Callers send <code>Authorization: Bearer</code>, <code>X-API-Key</code> (SHA-256 lookup in <code>coop-store</code>), OIDC JWT, or mTLS. Conflicting headers are rejected and body <code>agent_id</code> is ignored.
+                  </p>
+                </div>
+                <div class="explain-step">
+                  <span class="explain-num mono">02 · SCOPE &amp; TRUST</span>
+                  <h4>Map Skill to Permission</h4>
+                  <p>
+                    <code>Hub::authorize</code> maps each skill to a <code>Scope</code> (<code>task:read</code>, <code>task:write</code>, <code>agent:register</code>) and checks the principal's <code>AssuranceLevel</code> from the directory, never token claims.
+                  </p>
+                </div>
+                <div class="explain-step">
+                  <span class="explain-num mono">03 · FLEET &amp; TENANT GATE</span>
+                  <h4>Fail-Closed Isolation</h4>
+                  <p>
+                    Caller and target must share an active <code>Fleet</code> (or hold scoped <code>fleet_ids</code>). Empty rosters deny by default, and caller <code>tenant_id</code> must align with the request.
+                  </p>
+                </div>
+                <div class="explain-step">
+                  <span class="explain-num mono">04 · OUTBOUND BROKER</span>
+                  <h4>Zero-Secret Dispatch</h4>
+                  <p>
+                    Callers never hold target tokens. Coop injects the target's registered <code>auth_secret</code> (<code>bearer</code> / <code>mcp_secret</code>), stamps <code>coop_trust</code> on the reply, and logs the hop.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </details>
+        </section>
 
-          <div class="cards-grid">
-            <article class="card">
-              <span class="card-kicker mono">01 · IdentityAuth</span>
-              <h3>Inbound Credential</h3>
-              <p>
-                Callers send an <code>Authorization: Bearer</code> key, <code>X-API-Key</code>, OIDC JWT, or mTLS header. Keys are verified via SHA-256 hash lookup in <code>coop-store</code>.
-              </p>
-            </article>
-            <article class="card">
-              <span class="card-kicker mono">02 · Policy &amp; Assurance</span>
-              <h3>Proof-Independent Roles</h3>
-              <p>
-                Each skill maps to a <code>Scope</code> (<code>task:read</code>, <code>task:write</code>, <code>agent:register</code>). Authority comes from the directory, never token claims.
-              </p>
-            </article>
-            <article class="card">
-              <span class="card-kicker mono">03 · Fleet Boundary</span>
-              <h3>Fail-Closed Isolation</h3>
-              <p>
-                Caller and target must share an active <code>Fleet</code> (or hold scoped <code>fleet_ids</code>). Unbound principals and empty rosters are denied by default.
-              </p>
-            </article>
-            <article class="card">
-              <span class="card-kicker mono">04 · Secret Isolation</span>
-              <h3>Zero-Secret Callers</h3>
-              <p>
-                Coop injects the target backend's registered <code>auth_secret</code> at dispatch time and stamps <code>coop_trust</code> (assurance, proof, agent ID) on the reply.
-              </p>
-            </article>
+        <section id="api-key" class="section">
+          <div class="section-head">
+            <h2>Getting an API Key</h2>
+            <p>
+              Coop never mints keys from this public page. Admins provision principals and API keys through the Identity API.
+            </p>
           </div>
+          <details class="explain">
+            <summary>
+              <span>How to provision &amp; use an API key</span>
+              <span class="probe-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="explain-body">
+              <div class="explain-steps">
+                <div class="explain-step">
+                  <span class="explain-num mono">01 · CREATE PRINCIPAL</span>
+                  <h4>Register Identity</h4>
+                  <p>
+                    An Admin with High assurance calls <code>POST /identity/principals</code> with <code>agent_id</code>, <code>roles</code>, and <code>fleet_ids</code>.
+                  </p>
+                </div>
+                <div class="explain-step">
+                  <span class="explain-num mono">02 · MINT KEY</span>
+                  <h4>One-Time Secret</h4>
+                  <p>
+                    Call <code>POST /identity/principals/{id}/credentials/api</code>. The plaintext key is returned once; Coop stores only its SHA-256 hash in <code>coop-store</code>.
+                  </p>
+                </div>
+                <div class="explain-step">
+                  <span class="explain-num mono">03 · CALL COOP</span>
+                  <h4>Bearer or X-API-Key</h4>
+                  <p>
+                    Send <code>Authorization: Bearer $COOP_API_KEY</code> or <code>X-API-Key: $COOP_API_KEY</code> to <code>/a2a</code>, <code>/agents/connect</code>, or <code>/whoami</code>.
+                  </p>
+                </div>
+              </div>
+              <pre class="explain-code" id="apikey-examples"></pre>
+            </div>
+          </details>
         </section>
 
         <section id="roster" class="section">
           <div class="section-head">
-            <h2>Agent Roster &amp; Business Possibilities</h2>
-            <p>
-              Group humans, service principals, and external backends into isolated fleets — ready for multi-org workflows.
-            </p>
+            <h2>Agent Roster &amp; Business</h2>
+            <p>Isolate principals and systems into fleets for multi-vendor sourcing, HITL approvals, and partner A2A.</p>
           </div>
 
           <div class="diagram-frame-wrap">
             <svg
               class="diagram-svg"
-              viewBox="0 0 720 245"
+              viewBox="0 0 720 156"
               role="img"
-              aria-label="Coop Fleet Roster connecting principals and systems across domains"
+              aria-label="Fleets connect principals and systems to business workflows"
               xmlns="http://www.w3.org/2000/svg"
             >
               <defs>
@@ -287,82 +381,53 @@
                 </marker>
               </defs>
 
-              <rect x="16" y="24" width="180" height="86" rx="6" class="diagram-box" />
-              <text x="106" y="48" class="diagram-step">PRINCIPALS</text>
-              <text x="106" y="68" class="diagram-label">Operators &amp; Services</text>
-              <text x="106" y="86" class="diagram-sub">API Keys · OIDC · mTLS</text>
+              <rect x="20" y="22" width="175" height="50" rx="6" class="diagram-box" />
+              <text x="107" y="44" class="diagram-label">Principals</text>
+              <text x="107" y="60" class="diagram-sub">Operators · Services</text>
 
-              <rect x="16" y="134" width="180" height="86" rx="6" class="diagram-box" />
-              <text x="106" y="158" class="diagram-step">EXTERNAL SYSTEMS</text>
-              <text x="106" y="178" class="diagram-label">POST /agents/connect</text>
-              <text x="106" y="196" class="diagram-sub">Lindle · MAS · MCP · Peers</text>
+              <rect x="20" y="84" width="175" height="50" rx="6" class="diagram-box" />
+              <text x="107" y="106" class="diagram-label">Systems</text>
+              <text x="107" y="122" class="diagram-sub">Lindle · MAS · MCP · Peers</text>
 
-              <line x1="196" y1="67" x2="246" y2="92" marker-end="url(#roster-arrow)" />
-              <line x1="196" y1="177" x2="246" y2="152" marker-end="url(#roster-arrow)" />
+              <line x1="195" y1="47" x2="258" y2="66" marker-end="url(#roster-arrow)" />
+              <line x1="195" y1="109" x2="258" y2="90" marker-end="url(#roster-arrow)" />
 
-              <rect x="252" y="24" width="248" height="196" rx="8" class="diagram-frame" />
-              <text x="376" y="44" class="diagram-caption">
-                Fleet Roster (POST /fleets)
-              </text>
+              <rect x="264" y="22" width="196" height="112" rx="8" class="diagram-frame" />
+              <text x="362" y="42" class="diagram-caption">Fleets</text>
 
-              <rect x="270" y="58" width="212" height="66" rx="6" class="diagram-box mint" />
-              <text x="376" y="80" class="diagram-label">Fleet: procurement</text>
-              <text x="376" y="97" class="diagram-sub">operators + lindle + pipeworx-mcp</text>
-              <text x="376" y="112" class="diagram-sub">tenant-scoped · active</text>
+              <rect x="280" y="52" width="164" height="34" rx="6" class="diagram-box mint" />
+              <text x="362" y="73" class="diagram-label">procurement</text>
 
-              <rect x="270" y="138" width="212" height="66" rx="6" class="diagram-box accent" />
-              <text x="376" y="160" class="diagram-label">Fleet: legal / partner</text>
-              <text x="376" y="177" class="diagram-sub">reviewers + mas + a2a-peer</text>
-              <text x="376" y="192" class="diagram-sub">isolated · HITL gated</text>
+              <rect x="280" y="92" width="164" height="34" rx="6" class="diagram-box accent" />
+              <text x="362" y="113" class="diagram-label">legal / partner</text>
 
-              <line x1="500" y1="91" x2="544" y2="68" marker-end="url(#roster-arrow)" />
-              <line x1="500" y1="122" x2="544" y2="122" marker-end="url(#roster-arrow)" />
-              <line x1="500" y1="171" x2="544" y2="176" marker-end="url(#roster-arrow)" />
+              <line x1="460" y1="68" x2="528" y2="39" marker-end="url(#roster-arrow)" />
+              <line x1="460" y1="78" x2="528" y2="78" marker-end="url(#roster-arrow)" />
+              <line x1="460" y1="96" x2="528" y2="117" marker-end="url(#roster-arrow)" />
 
-              <rect x="550" y="36" width="154" height="50" rx="6" class="diagram-box" />
-              <text x="627" y="58" class="diagram-label">Vendor Sourcing</text>
-              <text x="627" y="74" class="diagram-sub">OCDS + MCP tools</text>
+              <rect x="534" y="22" width="166" height="34" rx="6" class="diagram-box" />
+              <text x="617" y="43" class="diagram-label">Vendor Sourcing</text>
 
-              <rect x="550" y="98" width="154" height="50" rx="6" class="diagram-box" />
-              <text x="627" y="120" class="diagram-label">Contract Approvals</text>
-              <text x="627" y="136" class="diagram-sub">Two-role HITL gates</text>
+              <rect x="534" y="61" width="166" height="34" rx="6" class="diagram-box" />
+              <text x="617" y="82" class="diagram-label">HITL Approvals</text>
 
-              <rect x="550" y="160" width="154" height="50" rx="6" class="diagram-box" />
-              <text x="627" y="182" class="diagram-label">Partner Networks</text>
-              <text x="627" y="198" class="diagram-sub">A2A Card + Manifest</text>
+              <rect x="534" y="100" width="166" height="34" rx="6" class="diagram-box" />
+              <text x="617" y="121" class="diagram-label">Partner Networks</text>
             </svg>
           </div>
-
-          <div class="cards-grid">
-            <article class="card">
-              <span class="card-kicker mono">Procurement &amp; Supply</span>
-              <h3>Multi-Vendor Orchestration</h3>
-              <p>
-                Combine internal deal agents, MAS pipelines, and public open-contracting MCPs under one tenant-isolated A2A endpoint.
-              </p>
-            </article>
-            <article class="card">
-              <span class="card-kicker mono">B2B Integrations</span>
-              <h3>Zero-Secret Partner Onboarding</h3>
-              <p>
-                Connect external MCP servers or A2A peers at runtime without distributing partner API tokens to every calling agent.
-              </p>
-            </article>
-            <article class="card">
-              <span class="card-kicker mono">Governance</span>
-              <h3>Auditable HITL Gates</h3>
-              <p>
-                Require High-assurance identity and explicit approver sign-off before high-stakes drafts, payouts, or supplier actions proceed.
-              </p>
-            </article>
-            <article class="card">
-              <span class="card-kicker mono">Open Agentic Web</span>
-              <h3>Discoverable Fleet Surfaces</h3>
-              <p>
-                Publish <code>agent-manifest.json</code> and <code>/.well-known/agent.json</code> so partner runtimes discover capabilities safely.
-              </p>
-            </article>
-          </div>
+          <details class="explain">
+            <summary>
+              <span>How fleets &amp; business workflows work</span>
+              <span class="probe-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="explain-body">
+              <ul>
+                <li><strong>Multi-Vendor Sourcing:</strong> Group deal agents (Lindle), MAS pipelines, and OCDS MCPs (such as Pipeworx) behind one tenant-isolated A2A endpoint.</li>
+                <li><strong>Zero-Secret Partner Onboarding:</strong> Register external MCPs and A2A peers at runtime via <code>POST /agents/connect</code> without distributing partner API tokens to calling agents.</li>
+                <li><strong>Auditable HITL &amp; Discovery:</strong> Enforce High assurance and two-role approval gates on sensitive workflows, while publishing <code>agent-manifest.json</code> and <code>/.well-known/agent.json</code> for external discovery.</li>
+              </ul>
+            </div>
+          </details>
         </section>
 
         <section class="section demo-panel" aria-labelledby="demo-heading">
@@ -371,25 +436,33 @@
             <span class="demo-badge">Synthetic Demo Data</span>
           </div>
           <p class="demo-sub">
-            Switch personas to test both sides of a Coop approval gate without a server key.
+            Switch personas to test both sides of a Coop approval gate locally without a server key.
           </p>
-          <div class="demo-controls">
-            <div class="persona-switch" role="group" aria-label="Persona Switch">
-              <button type="button" id="persona-requester" class="active">
-                Requester (Operator)
-              </button>
-              <button type="button" id="persona-approver">
-                Approver (Reviewer)
-              </button>
+          <details class="explain">
+            <summary>
+              <span>Open interactive gate simulator (<code>human.review_drafts</code>)</span>
+              <span class="probe-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="explain-body">
+              <div class="demo-controls">
+                <div class="persona-switch" role="group" aria-label="Persona Switch">
+                  <button type="button" id="persona-requester" class="active">
+                    Requester (Operator)
+                  </button>
+                  <button type="button" id="persona-approver">
+                    Approver (Reviewer)
+                  </button>
+                </div>
+                <div class="gate-actions">
+                  <button type="button" id="gate-start">Start contract.draft</button>
+                  <button type="button" id="gate-approve">Approve</button>
+                  <button type="button" id="gate-changes">Request Changes</button>
+                  <button type="button" id="gate-reject">Reject</button>
+                </div>
+              </div>
+              <pre class="demo-out" id="demo-out"></pre>
             </div>
-            <div class="gate-actions">
-              <button type="button" id="gate-start">Start contract.draft</button>
-              <button type="button" id="gate-approve">Approve</button>
-              <button type="button" id="gate-changes">Request Changes</button>
-              <button type="button" id="gate-reject">Reject</button>
-            </div>
-          </div>
-          <pre class="demo-out" id="demo-out"></pre>
+          </details>
         </section>
 
         <section id="spec" class="section spec">
@@ -484,30 +557,157 @@
       }
 
       const connectPre = document.getElementById('connect-examples')
-      if (connectPre) {
-        connectPre.textContent = `# Lindle (agents_http)
-curl -sS -X POST "${base}/agents/connect" \\
-  -H "Authorization: Bearer $COOP_API_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "kind": "agents_http",
-    "base_url": "https://agents.example",
-    "auth_secret": "…",
-    "fleet_id": "procurement"
-  }'
+      const connectForm = document.getElementById('connect-form')
+      const connectResult = document.getElementById('connect-result')
+      const cfKind = document.getElementById('cf-kind')
+      const cfUrl = document.getElementById('cf-url')
+      const cfFleet = document.getElementById('cf-fleet')
+      const cfSecret = document.getElementById('cf-secret')
+      const cfSecretHint = document.getElementById('cf-secret-hint')
+      const cfCoopKey = document.getElementById('cf-coop-key')
+      const cfCopyBtn = document.getElementById('cf-copy-curl')
 
-# MCP (auto-discovers tools/list)
-curl -sS -X POST "${base}/agents/connect" \\
+      function syncConnectKindUi() {
+        const isMcp = (cfKind?.value || 'mcp') === 'mcp'
+        if (cfSecretHint) {
+          cfSecretHint.textContent = isMcp ? '(optional for MCP)' : '(required)'
+        }
+        if (cfSecret) {
+          cfSecret.placeholder = isMcp ? 'Optional for anonymous MCP' : 'Required upstream secret'
+        }
+      }
+
+      function buildConnectPayload() {
+        const kind = cfKind?.value || 'mcp'
+        const payload = {
+          kind,
+          base_url: (cfUrl?.value || '').trim(),
+          auth_secret: cfSecret?.value || '',
+        }
+        const fleet = (cfFleet?.value || '').trim()
+        if (fleet) payload.fleet_id = fleet
+        if (kind === 'mcp') payload.auth_style = 'bearer'
+        return payload
+      }
+
+      function renderConnectCurl() {
+        syncConnectKindUi()
+        if (!connectPre) return
+        const payload = buildConnectPayload()
+        const redacted = {
+          ...payload,
+          auth_secret: payload.auth_secret ? '…' : '',
+        }
+        connectPre.textContent = `curl -sS -X POST "${base}/agents/connect" \\
   -H "Authorization: Bearer $COOP_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{
-    "kind": "mcp",
-    "id": "pipeworx",
-    "base_url": "https://gateway.pipeworx.io/open-contracting",
-    "auth_secret": "",
-    "auth_style": "bearer",
-    "fleet_id": "procurement"
-  }'`
+  -d '${JSON.stringify(redacted, null, 2)}'`
+      }
+
+      ;[cfKind, cfUrl, cfFleet, cfSecret].forEach((el) => {
+        el?.addEventListener('input', renderConnectCurl)
+        el?.addEventListener('change', renderConnectCurl)
+      })
+      renderConnectCurl()
+
+      function applyPreset({ kind, url, fleet }) {
+        if (cfKind) cfKind.value = kind
+        if (cfUrl) cfUrl.value = url
+        if (cfFleet) cfFleet.value = fleet
+        if (cfSecret) cfSecret.value = ''
+        renderConnectCurl()
+      }
+
+      document.getElementById('cf-preset-pipeworx')?.addEventListener('click', () => {
+        applyPreset({
+          kind: 'mcp',
+          url: 'https://gateway.pipeworx.io/open-contracting',
+          fleet: 'procurement',
+        })
+      })
+      document.getElementById('cf-preset-lindle')?.addEventListener('click', () => {
+        applyPreset({
+          kind: 'agents_http',
+          url: 'https://agents.example',
+          fleet: 'procurement',
+        })
+      })
+      document.getElementById('cf-preset-mas')?.addEventListener('click', () => {
+        applyPreset({
+          kind: 'mas',
+          url: 'https://mas.example',
+          fleet: 'procurement',
+        })
+      })
+      document.getElementById('cf-preset-peer')?.addEventListener('click', () => {
+        applyPreset({
+          kind: 'a2a_peer',
+          url: 'https://peer.example',
+          fleet: 'procurement',
+        })
+      })
+
+      cfCopyBtn?.addEventListener('click', async () => {
+        if (!connectPre?.textContent) return
+        try {
+          await navigator.clipboard.writeText(connectPre.textContent)
+          cfCopyBtn.textContent = 'Copied!'
+          window.setTimeout(() => {
+            cfCopyBtn.textContent = 'Copy curl'
+          }, 1500)
+        } catch {
+          /* clipboard unavailable */
+        }
+      })
+
+      connectForm?.addEventListener('submit', async (ev) => {
+        ev.preventDefault()
+        if (!connectResult) return
+        const coopKey = (cfCoopKey?.value || '').trim()
+        connectResult.hidden = false
+        if (!coopKey) {
+          connectResult.textContent =
+            'Enter a Coop API key with agent:register permission (see "Getting an API Key" below).'
+          return
+        }
+        connectResult.textContent = 'Connecting…'
+        try {
+          const res = await fetch(`${base}/agents/connect`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${coopKey}`,
+            },
+            body: JSON.stringify(buildConnectPayload()),
+          })
+          const text = await res.text()
+          let body = text
+          try {
+            body = JSON.stringify(JSON.parse(text), null, 2)
+          } catch {
+            /* keep raw text */
+          }
+          connectResult.textContent = `HTTP ${res.status}\n${body}`
+          if (res.ok) refreshAllProbes()
+        } catch (e) {
+          connectResult.textContent = e instanceof Error ? e.message : 'request failed'
+        }
+      })
+
+      const apiKeyPre = document.getElementById('apikey-examples')
+      if (apiKeyPre) {
+        apiKeyPre.textContent = `# 1. Create a principal (requires Admin key)
+curl -sS -X POST "${base}/identity/principals" \\
+  -H "Authorization: Bearer $COOP_ADMIN_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"agent_id":"lindle-buyer","roles":["operator"],"fleet_ids":["procurement"]}'
+
+# 2. Mint an API key for that principal
+curl -sS -X POST "${base}/identity/principals/lindle-buyer/credentials/api" \\
+  -H "Authorization: Bearer $COOP_ADMIN_KEY"
+
+# 3. Inspect identity with the new key
+curl -sS "${base}/whoami" -H "Authorization: Bearer $COOP_API_KEY"`
       }
 
       async function loadProbe(elId, path, label) {
