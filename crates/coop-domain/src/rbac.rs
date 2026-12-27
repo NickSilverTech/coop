@@ -185,6 +185,10 @@ impl Principal {
         self.status.is_active()
     }
 
+    pub fn is_admin(&self) -> bool {
+        self.is_active() && self.roles.contains(&Role::Admin)
+    }
+
     pub fn is_service_or_admin(&self) -> bool {
         self.roles
             .iter()
@@ -199,9 +203,10 @@ impl Principal {
         (!self.agent_id.is_empty()).then_some(self.agent_id.as_str())
     }
 
-    /// True when this principal has an explicit scoped grant for `fleet_id`.
+    /// Active Admins have global fleet access; Services require an explicit `fleet_ids` grant.
     pub fn has_fleet_scope(&self, fleet_id: &str) -> bool {
-        self.is_service_or_admin() && self.fleet_ids.iter().any(|id| id == fleet_id)
+        self.is_admin()
+            || (self.is_service_or_admin() && self.fleet_ids.iter().any(|id| id == fleet_id))
     }
 
     /// Authorize against a resolved [`Scope`] (skill→scope mapping lives in Registry).
