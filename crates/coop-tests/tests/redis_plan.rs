@@ -2,7 +2,7 @@
 
 use coop_domain::{Fleet, FleetAgent, Principal, Role};
 use coop_registry::mcp_config;
-use coop_store::{bootstrap, keys, migrate_to_schema_2, StoredResult, StoredRun};
+use coop_store::{bootstrap, keys, StoredResult, StoredRun};
 use redis::AsyncCommands;
 
 fn redis_url() -> Option<String> {
@@ -46,12 +46,10 @@ async fn fleet_edges_grants_results_runs_schema() {
         vec!["web_search_exa".into()],
     );
     store
-        .agents()
         .put_agent(&mcp, true)
         .await
         .expect("put mcp agent");
     let loaded_mcp = store
-        .agents()
         .get_agent(&mcp.id)
         .await
         .expect("get mcp agent")
