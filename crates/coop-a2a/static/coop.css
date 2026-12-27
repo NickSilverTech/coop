@@ -98,6 +98,74 @@ main {
   overflow-x: auto;
 }
 
+.demo-panel {
+  padding: 1.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.demo-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.demo-header h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.demo-badge {
+  font-size: 0.75rem;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.demo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.persona-switch,
+.gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.demo-controls button,
+.demo-chat-form button {
+  background: #161616;
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 0.4rem 0.7rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.demo-controls button.active {
+  border-color: var(--text);
+  background: #242424;
+}
+
+.demo-chat-form {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.demo-chat-form input {
+  flex: 1;
+  background: #111;
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 0.45rem 0.7rem;
+  font-size: 0.85rem;
+}
+
 #assistant {
   margin-top: 2rem;
 }

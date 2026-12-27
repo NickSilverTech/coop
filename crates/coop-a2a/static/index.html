@@ -47,6 +47,35 @@
         <pre class="probes" id="probe-out">Checking /health and /ready…</pre>
       </section>
 
+      <section class="demo-panel" aria-labelledby="demo-heading">
+        <div class="demo-header">
+          <h2 id="demo-heading">Two-Role HITL Demo</h2>
+          <span class="demo-badge">Synthetic Demo Data</span>
+        </div>
+        <p>
+          Test both sides of a Coop + LangGraph approval gate without a server
+          key: start a draft as <strong>Requester</strong>, then switch to
+          <strong>Approver</strong> to submit a <code>GateDecision</code>.
+        </p>
+        <div class="demo-controls">
+          <div class="persona-switch" role="group" aria-label="Persona Switch">
+            <button type="button" id="persona-requester" class="active">
+              Persona: Requester (Operator)
+            </button>
+            <button type="button" id="persona-approver">
+              Persona: Approver (Reviewer)
+            </button>
+          </div>
+          <div class="gate-actions">
+            <button type="button" id="gate-start">Start contract.draft</button>
+            <button type="button" id="gate-approve">Approve</button>
+            <button type="button" id="gate-changes">Request Changes</button>
+            <button type="button" id="gate-reject">Reject</button>
+          </div>
+        </div>
+        <pre class="probes" id="demo-out"></pre>
+      </section>
+
       <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
         <h2 id="assistant-heading">Ask Coop</h2>
         <p>
@@ -65,6 +94,16 @@
           Connecting the assistant… If this stays, the assistant could not load;
           the hub API still works.
         </p>
+        <form id="demo-chat-form" class="demo-chat-form">
+          <input
+            id="demo-chat-input"
+            type="text"
+            placeholder="No-key demo: ask about /health, connect curl, HITL gate, or security…"
+            aria-label="No-key demo question"
+          />
+          <button type="submit">Ask (No-Key Demo)</button>
+        </form>
+        <pre class="probes" id="demo-chat-out" hidden></pre>
         <div id="agent-app">
           <div data-ns-slot="header"></div>
           <div class="assistant-panels">
@@ -77,7 +116,15 @@
     </main>
 
     <footer>
-      <span>Coop gateway · WAW MVP Profile 0.3</span>
+      <span>Coop gateway · WAW MVP Profile 0.3 · Visitor BYOK keys stay in-browser</span>
+      <a
+        href="https://montbaga.github.io/agent-customs/?inspect=https://coop-a2a-946555989276.europe-central2.run.app/"
+        ><img
+          src="https://montbaga.github.io/agent-customs/badge.svg"
+          alt="Protected by Agent Customs"
+          width="174"
+          height="34"
+      /></a>
       <a
         href="https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md"
         >Spec</a

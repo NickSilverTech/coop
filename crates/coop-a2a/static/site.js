@@ -28,18 +28,75 @@ export class AssistantMount {
       booted.engine.onConsent = AssistantMount.consent
       const needsKey = AssistantMount.needsKey(booted.engine)
       status.textContent = needsKey
-        ? 'Assistant needs your AI provider key. Add it in AI model settings below.'
+        ? 'No-key demo mode active (use the prompt below or add a BYOK key in AI model settings).'
         : 'Assistant connected to this page.'
       if (!needsKey) {
         AssistantMount.greet()
       }
+      AssistantMount.wireDemoUi()
       return booted.engine
     } catch (error) {
       status.textContent =
         'The assistant could not load. You can still use the page directly.'
       console.error('Assistant startup failed', error)
+      AssistantMount.wireDemoUi()
       return null
     }
+  }
+
+  static wireDemoUi() {
+    const out = document.querySelector('#demo-out')
+    const reqBtn = document.querySelector('#persona-requester')
+    const appBtn = document.querySelector('#persona-approver')
+    const render = () => {
+      if (reqBtn && appBtn) {
+        reqBtn.classList.toggle('active', App.page.persona === 'requester')
+        appBtn.classList.toggle('active', App.page.persona === 'approver')
+      }
+      if (out) {
+        out.textContent = JSON.stringify(
+          { persona: App.page.persona, gate: App.page.demoGate },
+          null,
+          2,
+        )
+      }
+    }
+    reqBtn?.addEventListener('click', () => {
+      App.page.setPersona('requester')
+      render()
+    })
+    appBtn?.addEventListener('click', () => {
+      App.page.setPersona('approver')
+      render()
+    })
+    document.querySelector('#gate-start')?.addEventListener('click', () => {
+      App.page.runDemoGate('start_draft')
+      render()
+    })
+    document.querySelector('#gate-approve')?.addEventListener('click', () => {
+      App.page.runDemoGate('approve')
+      render()
+    })
+    document.querySelector('#gate-changes')?.addEventListener('click', () => {
+      App.page.runDemoGate('changes')
+      render()
+    })
+    document.querySelector('#gate-reject')?.addEventListener('click', () => {
+      App.page.runDemoGate('reject')
+      render()
+    })
+    const form = document.querySelector('#demo-chat-form')
+    const input = document.querySelector('#demo-chat-input')
+    const chatOut = document.querySelector('#demo-chat-out')
+    form?.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      if (!input || !chatOut) return
+      chatOut.hidden = false
+      chatOut.textContent = 'Running no-key demo…'
+      chatOut.textContent = await App.page.answerDemo(input.value)
+      render()
+    })
+    render()
   }
 
   static needsKey(engine) {

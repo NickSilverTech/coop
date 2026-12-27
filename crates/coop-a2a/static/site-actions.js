@@ -6,6 +6,8 @@ class SiteActions {
     actions.register(SiteActions.getHubStateAction())
     actions.register(SiteActions.refreshProbesAction())
     actions.register(SiteActions.connectSnippetAction())
+    actions.register(SiteActions.setPersonaAction())
+    actions.register(SiteActions.runDemoGateAction())
   }
 
   static getHubStateAction() {
@@ -70,6 +72,62 @@ class SiteActions {
 
   static connectSnippet(args) {
     return App.page.connectSnippet(args.kind)
+  }
+
+  static setPersonaAction() {
+    return {
+      name: 'set_persona',
+      description:
+        'Switch the synthetic demo persona between requester (Operator) and approver (Reviewer) so one judge can test both sides of a two-role HITL flow.',
+      effect: 'write',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['role'],
+        properties: {
+          role: {
+            type: 'string',
+            enum: ['requester', 'approver'],
+            description: 'Persona role to activate.',
+          },
+        },
+      },
+      execute: SiteActions.setPersona,
+    }
+  }
+
+  static setPersona(args) {
+    return App.page.setPersona(args.role)
+  }
+
+  static runDemoGateAction() {
+    return {
+      name: 'run_demo_gate',
+      description:
+        'Run a synthetic two-role HITL step on this page (start_draft as requester, or approve/changes/reject as approver). Uses synthetic data only.',
+      effect: 'write',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['action'],
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['start_draft', 'approve', 'changes', 'reject'],
+            description: 'Synthetic gate action to perform.',
+          },
+          comment: {
+            type: 'string',
+            description: 'Optional review comment when requesting changes.',
+          },
+        },
+      },
+      execute: SiteActions.runDemoGate,
+    }
+  }
+
+  static runDemoGate(args) {
+    return App.page.runDemoGate(args.action, args.comment)
   }
 }
 

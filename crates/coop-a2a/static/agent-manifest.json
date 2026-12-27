@@ -11,7 +11,7 @@
         "What does Coop own, and what stays in Lindle or Temporal?",
         "Is the Coop gateway up right now?",
         "Show me a curl to connect an MCP server to a fleet",
-        "Can you mint me an API key from this page?"
+        "Switch to approver and approve the synthetic HITL gate"
       ]
     }
   ],
@@ -64,6 +64,12 @@
     "version": 1,
     "module": "./site-actions.js",
     "bridge": "./bridge/action-bridge.html",
-    "agentTools": ["get_hub_state", "refresh_probes", "connect_snippet"]
+    "agentTools": [
+      "get_hub_state",
+      "refresh_probes",
+      "connect_snippet",
+      "set_persona",
+      "run_demo_gate"
+    ]
   }
 }
