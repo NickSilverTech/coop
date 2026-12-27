@@ -1,8 +1,6 @@
-//! AuthN: mTLS → OIDC/OAuth2 JWT → shared secret (PLAN_AUTH_TRUST §9).
+//! AuthN: mTLS → OIDC/OAuth2 JWT → shared secret.
 
-use crate::directory::{api_key, bearer, ApiKeyDirectory};
-use crate::jwt::{is_jwt_bearer, JwtAuth};
-use crate::mtls::MtlsDirectory;
+use crate::providers::{api_key, bearer, is_jwt_bearer, ApiKeyDirectory, JwtAuth, MtlsDirectory};
 use crate::{MtlsLookup, SharedSecretLookup};
 use anyhow::{anyhow, bail, Result};
 use coop_domain::{
@@ -86,40 +84,43 @@ impl IdentityAuth {
 
         let bearer_tok = bearer(headers);
         let mut jwt_consumed_bearer = false;
-        if let Some(jwt) = &self.jwt {
-            if let Some(token) = bearer_tok {
-                if is_jwt_bearer(token) {
-                    jwt_consumed_bearer = true;
-                    let validated = jwt.validate(token)?;
-                    let principal = self
-                        .keys
-                        .by_agent_id(&validated.subject)
-                        .await
-                        .map_err(map_lookup_err)?
-                        .ok_or_else(|| {
-                            anyhow!(
-                                "JWT sub `{}` not in identity directory ({})",
-                                validated.subject,
-                                DenialReason::IdentityMappingMissing
-                            )
-                        })?;
-                    candidates.push((principal, validated.proof));
-                }
+        if let (Some(jwt), Some(token)) = (&self.jwt, bearer_tok) {
+            if is_jwt_bearer(token) {
+                jwt_consumed_bearer = true;
+                let validated = jwt.validate(token)?;
+                let principal = self
+                    .keys
+                    .by_agent_id(&validated.subject)
+                    .await
+                    .map_err(map_lookup_err)?
+                    .ok_or_else(|| {
+                        anyhow!(
+                            "JWT sub `{}` not in identity directory ({})",
+                            validated.subject,
+                            DenialReason::IdentityMappingMissing
+                        )
+                    })?;
+                candidates.push((principal, validated.proof));
             }
         }
 
         // Resolve every presented shared-secret independently (Bearer opaque + X-API-Key).
-        if let Some(token) = bearer_tok.filter(|_| !jwt_consumed_bearer) {
-            candidates.push((
-                self.resolve_shared_secret(token).await?,
-                IdentityProof::SharedSecret,
-            ));
-        }
-        if let Some(token) = api_key(headers).filter(|t| bearer_tok != Some(*t)) {
-            candidates.push((
-                self.resolve_shared_secret(token).await?,
-                IdentityProof::SharedSecret,
-            ));
+        for token in [
+            bearer_tok.filter(|_| !jwt_consumed_bearer),
+            api_key(headers).filter(|t| bearer_tok != Some(*t)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let principal = self
+                .keys
+                .lookup(token)
+                .await
+                .map_err(map_lookup_err)?
+                .ok_or_else(|| {
+                    anyhow!("invalid credentials ({})", DenialReason::CredentialInvalid)
+                })?;
+            candidates.push((principal, IdentityProof::SharedSecret));
         }
 
         if candidates.is_empty() {
@@ -146,14 +147,6 @@ impl IdentityAuth {
             );
         }
         Ok((principal, proof))
-    }
-
-    async fn resolve_shared_secret(&self, token: &str) -> Result<Principal> {
-        self.keys
-            .lookup(token)
-            .await
-            .map_err(map_lookup_err)?
-            .ok_or_else(|| anyhow!("invalid credentials ({})", DenialReason::CredentialInvalid))
     }
 
     pub async fn authenticate_and_authorize(

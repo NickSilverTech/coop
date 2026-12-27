@@ -1,15 +1,12 @@
 //! AuthN infrastructure (shared secret / OAuth2 / OIDC / mTLS) over `coop-domain`.
 //!
-//! Clean Architecture split:
-//! - Domain types & invariants live in `coop-domain` (`Principal`, `AssuranceLevel`, `Scope`).
-//! - Ports (`SharedSecretLookup`, `MtlsLookup`) decouple AuthN from storage (`coop-store` or in-memory).
-//! - Orchestrator (`IdentityAuth` in `auth.rs`) enforces precedence & conflict rules.
-//! - Adapters (`directory.rs`, `jwt.rs`, `mtls.rs`) handle each credential mechanism.
+//! 3-layer Clean Architecture:
+//! - `lib.rs`: Ports (`SharedSecretLookup`, `MtlsLookup`) & `AuthScheme`
+//! - `auth.rs`: Use-case orchestrator (`IdentityAuth`)
+//! - `providers.rs`: Credential adapters (`ApiKeyDirectory`, `MtlsDirectory`, `JwtAuth`)
 
 mod auth;
-mod directory;
-mod jwt;
-mod mtls;
+mod providers;
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -21,9 +18,7 @@ pub use coop_domain::{
     AuthorizationVersion, DenialReason, IdentityProof, Principal, PrincipalStatus, Role, Scope,
     TrustScore,
 };
-pub use directory::ApiKeyDirectory;
-pub use jwt::{JwtAuth, ValidatedJwt};
-pub use mtls::MtlsDirectory;
+pub use providers::{ApiKeyDirectory, JwtAuth, MtlsDirectory, ValidatedJwt};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

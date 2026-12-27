@@ -3,7 +3,7 @@
 Authentication (AuthN) infrastructure for Coop over `coop-domain`: verifies mTLS proxy headers, OAuth2/OIDC JWTs, and shared-secret API keys, then resolves a canonical `Principal` through pluggable lookup ports.
 
 > [!NOTE]
-> `coop-identity` follows **Clean Architecture** (ports & adapters), not full DDD inside this crate: domain entities and invariants (`Principal`, `Role`, `Scope`, `AssuranceLevel`, `AuthorizationDecision`) already live in `coop-domain`, while `coop-identity` handles credential verification and directory lookup.
+> `coop-identity` follows **Clean Architecture** (3 files = 3 layers: **Ports** · **Use Case** · **Adapters**). Domain entities and trust/RBAC invariants (`Principal`, `Role`, `Scope`, `AssuranceLevel`, `AuthorizationDecision`) live in `coop-domain`.
 
 ## Architecture
 
@@ -11,10 +11,9 @@ Authentication (AuthN) infrastructure for Coop over `coop-domain`: verifies mTLS
 flowchart LR
     Headers["HTTP Headers\n(mTLS · Bearer JWT · API Key)"] --> Auth["IdentityAuth (auth.rs)\nPrecedence & conflict check"]
     Auth --> Ports["Ports (lib.rs)\nSharedSecretLookup · MtlsLookup"]
-    Auth --> Jwt["JwtAuth (jwt.rs)\nHS256 / JWKS RS256"]
-    Auth --> MtlsHdr["MtlsDirectory (mtls.rs)\nProxy header parser"]
+    Auth --> Adapters["Adapters (providers.rs)\nJwtAuth · MtlsDirectory · ApiKeyDirectory"]
     Ports --> Redis["coop-store (CoopStore)\nProduction Redis lookup"]
-    Ports --> Mem["ApiKeyDirectory / MtlsDirectory\nIn-memory test/dev lookup"]
+    Ports --> Adapters
     Auth --> Domain["coop-domain\nPrincipal + AssuranceLevel + Scope"]
 ```
 
@@ -24,9 +23,7 @@ flowchart LR
 |---|---|---|
 | `lib.rs` | Ports & Exports | Re-exports `coop-domain` auth types, `AuthScheme`, `SharedSecretLookup`, `MtlsLookup` |
 | `auth.rs` | Use-Case / Orchestrator | `IdentityAuth`: authenticates headers (`mTLS → JWT → SharedSecret`), rejects forged/conflicting credentials, delegates AuthZ to `Principal` |
-| `jwt.rs` | Adapter | `JwtAuth`: validates `iss`, `aud`, `exp`, and signature (HS256 or JWKS RS256) and classifies `OpenIdConnect` vs `OAuth2` proof |
-| `mtls.rs` | Adapter | `MtlsDirectory`: parses verified TLS-terminator proxy headers (`CN` extraction) and provides an in-memory `MtlsLookup` |
-| `directory.rs` | Adapter | `ApiKeyDirectory`: in-memory `SharedSecretLookup` with key revocation and principal disabling (used in unit/integration tests) |
+| `providers.rs` | Adapters | `ApiKeyDirectory` (in-memory `SharedSecretLookup`), `MtlsDirectory` (proxy header parser + `MtlsLookup`), `JwtAuth` (HS256 verifier) |
 
 ## How AuthN Works (`IdentityAuth::authenticate`)
 
