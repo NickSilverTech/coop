@@ -7,7 +7,6 @@ use async_trait::async_trait;
 use coop_domain::{Principal, Role};
 use http::HeaderMap;
 use std::collections::HashMap;
-use std::env;
 
 const SUBJECT_HEADERS: &[&str] = &[
     "x-ssl-client-s-dn",
@@ -47,15 +46,6 @@ impl MtlsDirectory {
         Self {
             by_subject: Self::demo_entries().into_iter().collect(),
         }
-    }
-
-    pub fn from_env() -> Option<Self> {
-        Self::mtls_proxy_headers_enabled().then(Self::demo)
-    }
-
-    pub fn mtls_proxy_headers_enabled() -> bool {
-        env::var("COOP_MTLS_PROXY_HEADERS")
-            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
     }
 
     /// True when the request carries proxy client-cert verify headers (possibly forged).

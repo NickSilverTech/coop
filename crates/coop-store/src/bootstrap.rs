@@ -4,7 +4,7 @@ use crate::crypto::derive_kek;
 use crate::keys;
 use crate::store::{CoopStore, RedisConn, StoreConfig};
 use anyhow::{Context, Result};
-use coop_identity::{ApiKeyDirectory, IdentityAuth, MtlsDirectory, MtlsLookup};
+use coop_identity::{ApiKeyDirectory, IdentityAuth, MtlsDirectory};
 use coop_registry::{default_agent_routes, reconcile_backends, AgentBackendConfig, RegistryConfig};
 use redis::AsyncCommands;
 use std::sync::Arc;
@@ -58,9 +58,7 @@ pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
         store.seed_if_empty().await?;
     }
 
-    let mtls =
-        MtlsDirectory::mtls_proxy_headers_enabled().then(|| store.clone() as Arc<dyn MtlsLookup>);
-    let auth = IdentityAuth::from_lookups_env(store.clone(), mtls).await?;
+    let auth = IdentityAuth::from_lookups_env(store.clone(), None).await?;
 
     let mut backends = store.list_agents().await?;
     if !backends.is_empty() {

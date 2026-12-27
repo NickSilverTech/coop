@@ -39,14 +39,6 @@ flowchart LR
 4. **Precedence**: when all presented credentials agree on `agent_id`, precedence is `mTLS (High) → JWT (Medium) → SharedSecret (Low)`.
 5. **Active check**: disabled principals fail closed (`PrincipalDisabled`).
 
-## Environment Variables
-
-- `COOP_OIDC_ISSUER` — enables JWT AuthN when non-empty
-- `COOP_OIDC_AUDIENCE` — expected JWT `aud` (defaults to `coop-gateway`)
-- `COOP_OIDC_HS256_SECRET` — HS256 shared secret (optional; otherwise fetches JWKS)
-- `COOP_OIDC_JWKS_URL` — JWKS endpoint (defaults to `{COOP_OIDC_ISSUER}/.well-known/jwks.json`)
-- `COOP_MTLS_PROXY_HEADERS` — `1`/`true`/`yes` enables in-memory `MtlsDirectory::from_env()`
-
 ## Testing
 
 ```bash

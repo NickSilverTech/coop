@@ -11,7 +11,4 @@ async-trait = "0.1"
 coop-domain = { path = "../coop-domain" }
 http.workspace = true
 jsonwebtoken.workspace = true
-reqwest.workspace = true
 serde.workspace = true
-serde_json.workspace = true
-tracing.workspace = true

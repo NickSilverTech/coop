@@ -3,12 +3,10 @@
 //! JWT validates iss/aud/sig/exp only. Authority comes from the Identity directory
 //! mapped by `sub` — token role claims are not authoritative (PLAN_AUTH_TRUST).
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use coop_domain::IdentityProof;
-use jsonwebtoken::jwk::Jwk;
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
-use std::env;
 
 #[derive(Clone)]
 pub struct JwtAuth {
@@ -33,11 +31,6 @@ struct Claims {
     scope: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-struct Jwks {
-    keys: Vec<serde_json::Value>,
-}
-
 /// Validated JWT subject + proof (no Principal — map via Identity directory).
 #[derive(Debug, Clone)]
 pub struct ValidatedJwt {
@@ -46,41 +39,7 @@ pub struct ValidatedJwt {
 }
 
 impl JwtAuth {
-    /// `COOP_OIDC_ISSUER` + (`COOP_OIDC_HS256_SECRET` or `COOP_OIDC_JWKS_URL` / JWKS at issuer).
-    pub async fn from_env() -> Result<Option<Self>> {
-        let Some(issuer) = env::var("COOP_OIDC_ISSUER")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-        else {
-            return Ok(None);
-        };
-        let audience = env::var("COOP_OIDC_AUDIENCE").unwrap_or_else(|_| "coop-gateway".into());
-
-        if let Some(secret) = env::var("COOP_OIDC_HS256_SECRET")
-            .ok()
-            .filter(|s| !s.is_empty())
-        {
-            return Ok(Some(Self::hs256(issuer, audience, secret.as_bytes())));
-        }
-
-        let jwks_url = env::var("COOP_OIDC_JWKS_URL")
-            .unwrap_or_else(|_| format!("{}/.well-known/jwks.json", issuer.trim_end_matches('/')));
-        let keys = fetch_jwks_keys(&jwks_url)
-            .await
-            .with_context(|| format!("load JWKS from {jwks_url}"))?;
-        if keys.is_empty() {
-            bail!("JWKS at {jwks_url} contained no usable keys");
-        }
-        Ok(Some(Self {
-            issuer,
-            audience,
-            keys,
-            alg: Algorithm::RS256,
-        }))
-    }
-
-    /// Test / local helper: single HS256 secret.
+    /// HS256 JWT verifier.
     pub fn hs256(issuer: impl Into<String>, audience: impl Into<String>, secret: &[u8]) -> Self {
         Self {
             issuer: issuer.into(),
@@ -138,35 +97,6 @@ pub(crate) fn is_jwt_bearer(token: &str) -> bool {
         && parts.next().is_some()
         && parts.next().is_some()
         && parts.next().is_none()
-}
-
-async fn fetch_jwks_keys(url: &str) -> Result<Vec<DecodingKey>> {
-    let jwks: Jwks = reqwest::Client::new()
-        .get(url)
-        .send()
-        .await
-        .context("JWKS HTTP request")?
-        .error_for_status()
-        .context("JWKS HTTP status")?
-        .json()
-        .await
-        .context("JWKS JSON")?;
-
-    let mut keys = Vec::new();
-    for jwk_val in jwks.keys {
-        let jwk: Jwk = match serde_json::from_value(jwk_val) {
-            Ok(j) => j,
-            Err(e) => {
-                tracing::warn!(error = %e, "skipping unparseable JWKS key");
-                continue;
-            }
-        };
-        match DecodingKey::from_jwk(&jwk) {
-            Ok(k) => keys.push(k),
-            Err(e) => tracing::warn!(error = %e, "skipping JWKS key"),
-        }
-    }
-    Ok(keys)
 }
 
 #[cfg(test)]
