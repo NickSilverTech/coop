@@ -7,14 +7,27 @@
       name="description"
       content="Coop — A2A auth hub for the open agentic web."
     />
-    <title>Coop</title>
+    <meta name="theme-color" content="#0c0c0c" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="./coop.css" />
+    <title>Coop</title>
   </head>
   <body>
     <div class="page">
       <header class="nav">
+        <a class="brand" href="#">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span>Coop</span>
+        </a>
         <nav>
           <a href="#architecture">Architecture</a>
+          <a href="#auth">Auth</a>
+          <a href="#roster">Roster</a>
           <a href="#spec">Spec</a>
           <a href="./agent-manifest.json">Manifest</a>
           <a href="./.well-known/agent.json">Agent Card</a>
@@ -77,7 +90,7 @@
                 <div class="probe-body">
                   <p class="probe-hint">
                     Service/Admin key with <code>agent:register</code> (High assurance). Kinds:
-                    <code>lindle</code> (<code>agents_http</code>) · <code>mas</code> · <code>mcp</code> · <code>a2a_peer</code>
+                    <code>agents_http</code> (Lindle) · <code>mas</code> · <code>mcp</code> · <code>a2a_peer</code>
                   </p>
                   <pre id="connect-examples"></pre>
                 </div>
@@ -86,15 +99,17 @@
           </div>
         </section>
 
-        <section id="architecture" class="architecture">
-          <h2>Architecture</h2>
-          <p>Authenticate once. Register an adapter. Route one skill hop.</p>
+        <section id="architecture" class="section">
+          <div class="section-head">
+            <h2>Architecture</h2>
+            <p>Authenticate once. Register an adapter. Route one skill hop.</p>
+          </div>
           <div class="diagram-frame-wrap">
             <svg
               class="diagram-svg"
-              viewBox="0 0 720 230"
+              viewBox="0 0 720 220"
               role="img"
-              aria-label="Caller authenticates at Coop, then routes to Lindle, MAS, MCP, or A2A peers"
+              aria-label="Caller authenticates at Coop, then routes to agents_http, MAS, or MCP"
               xmlns="http://www.w3.org/2000/svg"
             >
               <defs>
@@ -113,50 +128,244 @@
 
               <rect x="16" y="80" width="110" height="60" rx="6" class="diagram-box" />
               <text x="71" y="104" class="diagram-label">Caller</text>
-              <text x="71" y="122" class="diagram-sub">OIDC · mTLS · Key</text>
+              <text x="71" y="122" class="diagram-sub">agent / service</text>
               <line x1="126" y1="110" x2="168" y2="110" marker-end="url(#arch-arrow)" />
 
               <rect x="176" y="36" width="300" height="148" rx="8" class="diagram-frame" />
               <text x="326" y="56" class="diagram-caption">
                 Coop · AuthN → Registry → Route
               </text>
-              <rect x="192" y="80" width="80" height="60" rx="6" class="diagram-box accent" />
-              <text x="232" y="104" class="diagram-label">Auth</text>
-              <text x="232" y="122" class="diagram-sub">Assurance</text>
-              <line x1="272" y1="110" x2="294" y2="110" marker-end="url(#arch-arrow)" />
 
-              <rect x="298" y="80" width="80" height="60" rx="6" class="diagram-box accent" />
-              <text x="338" y="104" class="diagram-label">Registry</text>
-              <text x="338" y="122" class="diagram-sub">Fleets</text>
-              <line x1="378" y1="110" x2="400" y2="110" marker-end="url(#arch-arrow)" />
+              <rect x="192" y="80" width="78" height="60" rx="6" class="diagram-box accent" />
+              <text x="231" y="114" class="diagram-label">Auth</text>
+              <line x1="270" y1="110" x2="292" y2="110" marker-end="url(#arch-arrow)" />
 
-              <rect x="404" y="80" width="58" height="60" rx="6" class="diagram-box accent" />
-              <text x="433" y="114" class="diagram-label">Route</text>
+              <rect x="296" y="80" width="78" height="60" rx="6" class="diagram-box accent" />
+              <text x="335" y="114" class="diagram-label">Registry</text>
+              <line x1="374" y1="110" x2="396" y2="110" marker-end="url(#arch-arrow)" />
+
+              <rect x="400" y="80" width="62" height="60" rx="6" class="diagram-box accent" />
+              <text x="431" y="114" class="diagram-label">Route</text>
 
               <line x1="476" y1="100" x2="528" y2="58" marker-end="url(#arch-arrow)" />
               <line x1="476" y1="110" x2="528" y2="110" marker-end="url(#arch-arrow)" />
               <line x1="476" y1="120" x2="528" y2="162" marker-end="url(#arch-arrow)" />
 
               <rect x="536" y="36" width="168" height="44" rx="6" class="diagram-box" />
-              <text x="620" y="54" class="diagram-label">lindle</text>
-              <text x="620" y="70" class="diagram-sub">AgentsHttp / Deals</text>
+              <text x="620" y="54" class="diagram-label">agents_http</text>
+              <text x="620" y="70" class="diagram-sub">Lindle / peers</text>
 
               <rect x="536" y="88" width="168" height="44" rx="6" class="diagram-box" />
               <text x="620" y="106" class="diagram-label">mas</text>
               <text x="620" y="122" class="diagram-sub">MultiAgentSystem</text>
 
               <rect x="536" y="140" width="168" height="44" rx="6" class="diagram-box" />
-              <text x="620" y="158" class="diagram-label">mcp / peer</text>
+              <text x="620" y="158" class="diagram-label">mcp</text>
               <text x="620" y="174" class="diagram-sub">POST /agents/connect</text>
-
-              <text x="326" y="210" class="diagram-sub">
-                coop-store (Redis) · optional coop-temporal (GateDecision HITL) · Agent Customs Guard
-              </text>
             </svg>
           </div>
         </section>
 
-        <section class="demo-panel" aria-labelledby="demo-heading">
+        <section id="auth" class="section">
+          <div class="section-head">
+            <h2>How Authentication Works</h2>
+            <p>
+              Coop brokers every agent-to-agent hop. Callers authenticate once to Coop and never hold upstream secrets.
+            </p>
+          </div>
+
+          <div class="diagram-frame-wrap">
+            <svg
+              class="diagram-svg"
+              viewBox="0 0 720 170"
+              role="img"
+              aria-label="Four-step Coop authentication and broker flow"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <defs>
+                <marker
+                  id="auth-arrow"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 0 L 10 5 L 0 10 z" class="diagram-arrowhead" />
+                </marker>
+              </defs>
+
+              <rect x="16" y="40" width="150" height="76" rx="6" class="diagram-box" />
+              <text x="91" y="64" class="diagram-step">01 · INBOUND AUTHN</text>
+              <text x="91" y="83" class="diagram-label">Verify Caller</text>
+              <text x="91" y="100" class="diagram-sub">API Key · JWT · mTLS</text>
+              <line x1="166" y1="78" x2="192" y2="78" marker-end="url(#auth-arrow)" />
+
+              <rect x="196" y="40" width="150" height="76" rx="6" class="diagram-box accent" />
+              <text x="271" y="64" class="diagram-step">02 · SCOPE &amp; TRUST</text>
+              <text x="271" y="83" class="diagram-label">Check Permission</text>
+              <text x="271" y="100" class="diagram-sub">Skill → Scope · Assurance</text>
+              <line x1="346" y1="78" x2="372" y2="78" marker-end="url(#auth-arrow)" />
+
+              <rect x="376" y="40" width="150" height="76" rx="6" class="diagram-box accent" />
+              <text x="451" y="64" class="diagram-step">03 · FLEET GATE</text>
+              <text x="451" y="83" class="diagram-label">Verify Membership</text>
+              <text x="451" y="100" class="diagram-sub">Co-member or fleet_ids</text>
+              <line x1="526" y1="78" x2="552" y2="78" marker-end="url(#auth-arrow)" />
+
+              <rect x="556" y="40" width="148" height="76" rx="6" class="diagram-box mint" />
+              <text x="630" y="64" class="diagram-step">04 · OUTBOUND HOP</text>
+              <text x="630" y="83" class="diagram-label">Inject Secret</text>
+              <text x="630" y="100" class="diagram-sub">Bearer / mcp_secret</text>
+
+              <text x="360" y="146" class="diagram-sub">
+                Conflicting credentials rejected · JSON body agent_id ignored · coop_trust attached on response
+              </text>
+            </svg>
+          </div>
+
+          <div class="cards-grid">
+            <article class="card">
+              <span class="card-kicker mono">01 · IdentityAuth</span>
+              <h3>Inbound Credential</h3>
+              <p>
+                Callers send an <code>Authorization: Bearer</code> key, <code>X-API-Key</code>, OIDC JWT, or mTLS header. Keys are verified via SHA-256 hash lookup in <code>coop-store</code>.
+              </p>
+            </article>
+            <article class="card">
+              <span class="card-kicker mono">02 · Policy &amp; Assurance</span>
+              <h3>Proof-Independent Roles</h3>
+              <p>
+                Each skill maps to a <code>Scope</code> (<code>task:read</code>, <code>task:write</code>, <code>agent:register</code>). Authority comes from the directory, never token claims.
+              </p>
+            </article>
+            <article class="card">
+              <span class="card-kicker mono">03 · Fleet Boundary</span>
+              <h3>Fail-Closed Isolation</h3>
+              <p>
+                Caller and target must share an active <code>Fleet</code> (or hold scoped <code>fleet_ids</code>). Unbound principals and empty rosters are denied by default.
+              </p>
+            </article>
+            <article class="card">
+              <span class="card-kicker mono">04 · Secret Isolation</span>
+              <h3>Zero-Secret Callers</h3>
+              <p>
+                Coop injects the target backend's registered <code>auth_secret</code> at dispatch time and stamps <code>coop_trust</code> (assurance, proof, agent ID) on the reply.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <section id="roster" class="section">
+          <div class="section-head">
+            <h2>Agent Roster &amp; Business Possibilities</h2>
+            <p>
+              Group humans, service principals, and external backends into isolated fleets — ready for multi-org workflows.
+            </p>
+          </div>
+
+          <div class="diagram-frame-wrap">
+            <svg
+              class="diagram-svg"
+              viewBox="0 0 720 245"
+              role="img"
+              aria-label="Coop Fleet Roster connecting principals and systems across domains"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <defs>
+                <marker
+                  id="roster-arrow"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 0 L 10 5 L 0 10 z" class="diagram-arrowhead" />
+                </marker>
+              </defs>
+
+              <rect x="16" y="24" width="180" height="86" rx="6" class="diagram-box" />
+              <text x="106" y="48" class="diagram-step">PRINCIPALS</text>
+              <text x="106" y="68" class="diagram-label">Operators &amp; Services</text>
+              <text x="106" y="86" class="diagram-sub">API Keys · OIDC · mTLS</text>
+
+              <rect x="16" y="134" width="180" height="86" rx="6" class="diagram-box" />
+              <text x="106" y="158" class="diagram-step">EXTERNAL SYSTEMS</text>
+              <text x="106" y="178" class="diagram-label">POST /agents/connect</text>
+              <text x="106" y="196" class="diagram-sub">Lindle · MAS · MCP · Peers</text>
+
+              <line x1="196" y1="67" x2="246" y2="92" marker-end="url(#roster-arrow)" />
+              <line x1="196" y1="177" x2="246" y2="152" marker-end="url(#roster-arrow)" />
+
+              <rect x="252" y="24" width="248" height="196" rx="8" class="diagram-frame" />
+              <text x="376" y="44" class="diagram-caption">
+                Fleet Roster (POST /fleets)
+              </text>
+
+              <rect x="270" y="58" width="212" height="66" rx="6" class="diagram-box mint" />
+              <text x="376" y="80" class="diagram-label">Fleet: procurement</text>
+              <text x="376" y="97" class="diagram-sub">operators + lindle + pipeworx-mcp</text>
+              <text x="376" y="112" class="diagram-sub">tenant-scoped · active</text>
+
+              <rect x="270" y="138" width="212" height="66" rx="6" class="diagram-box accent" />
+              <text x="376" y="160" class="diagram-label">Fleet: legal / partner</text>
+              <text x="376" y="177" class="diagram-sub">reviewers + mas + a2a-peer</text>
+              <text x="376" y="192" class="diagram-sub">isolated · HITL gated</text>
+
+              <line x1="500" y1="91" x2="544" y2="68" marker-end="url(#roster-arrow)" />
+              <line x1="500" y1="122" x2="544" y2="122" marker-end="url(#roster-arrow)" />
+              <line x1="500" y1="171" x2="544" y2="176" marker-end="url(#roster-arrow)" />
+
+              <rect x="550" y="36" width="154" height="50" rx="6" class="diagram-box" />
+              <text x="627" y="58" class="diagram-label">Vendor Sourcing</text>
+              <text x="627" y="74" class="diagram-sub">OCDS + MCP tools</text>
+
+              <rect x="550" y="98" width="154" height="50" rx="6" class="diagram-box" />
+              <text x="627" y="120" class="diagram-label">Contract Approvals</text>
+              <text x="627" y="136" class="diagram-sub">Two-role HITL gates</text>
+
+              <rect x="550" y="160" width="154" height="50" rx="6" class="diagram-box" />
+              <text x="627" y="182" class="diagram-label">Partner Networks</text>
+              <text x="627" y="198" class="diagram-sub">A2A Card + Manifest</text>
+            </svg>
+          </div>
+
+          <div class="cards-grid">
+            <article class="card">
+              <span class="card-kicker mono">Procurement &amp; Supply</span>
+              <h3>Multi-Vendor Orchestration</h3>
+              <p>
+                Combine internal deal agents, MAS pipelines, and public open-contracting MCPs under one tenant-isolated A2A endpoint.
+              </p>
+            </article>
+            <article class="card">
+              <span class="card-kicker mono">B2B Integrations</span>
+              <h3>Zero-Secret Partner Onboarding</h3>
+              <p>
+                Connect external MCP servers or A2A peers at runtime without distributing partner API tokens to every calling agent.
+              </p>
+            </article>
+            <article class="card">
+              <span class="card-kicker mono">Governance</span>
+              <h3>Auditable HITL Gates</h3>
+              <p>
+                Require High-assurance identity and explicit approver sign-off before high-stakes drafts, payouts, or supplier actions proceed.
+              </p>
+            </article>
+            <article class="card">
+              <span class="card-kicker mono">Open Agentic Web</span>
+              <h3>Discoverable Fleet Surfaces</h3>
+              <p>
+                Publish <code>agent-manifest.json</code> and <code>/.well-known/agent.json</code> so partner runtimes discover capabilities safely.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <section class="section demo-panel" aria-labelledby="demo-heading">
           <div class="demo-header">
             <h2 id="demo-heading">Two-Role HITL Demo</h2>
             <span class="demo-badge">Synthetic Demo Data</span>
@@ -183,7 +392,7 @@
           <pre class="demo-out" id="demo-out"></pre>
         </section>
 
-        <section id="spec" class="spec">
+        <section id="spec" class="section spec">
           <div class="spec-head">
             <div>
               <h2>Specification</h2>
@@ -276,12 +485,12 @@
 
       const connectPre = document.getElementById('connect-examples')
       if (connectPre) {
-        connectPre.textContent = `# Lindle (lindle / agents_http)
+        connectPre.textContent = `# Lindle (agents_http)
 curl -sS -X POST "${base}/agents/connect" \\
   -H "Authorization: Bearer $COOP_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "kind": "lindle",
+    "kind": "agents_http",
     "base_url": "https://agents.example",
     "auth_secret": "…",
     "fleet_id": "procurement"
