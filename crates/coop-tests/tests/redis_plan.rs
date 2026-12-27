@@ -45,10 +45,7 @@ async fn fleet_edges_grants_results_runs_schema() {
         "",
         vec!["web_search_exa".into()],
     );
-    store
-        .put_agent(&mcp, true)
-        .await
-        .expect("put mcp agent");
+    store.put_agent(&mcp, true).await.expect("put mcp agent");
     let loaded_mcp = store
         .get_agent(&mcp.id)
         .await
