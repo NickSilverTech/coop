@@ -270,6 +270,87 @@ main {
   padding-left: 1.1rem;
 }
 
+.probe-list {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
+}
+
+.probe {
+  border: 1px solid var(--border);
+  background: #111;
+  border-radius: 6px;
+}
+
+.probe summary {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.65rem 0.9rem;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.probe summary::-webkit-details-marker {
+  display: none;
+}
+
+.probe-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #666;
+  flex-shrink: 0;
+}
+
+.probe-ok .probe-dot {
+  background: #4ade80;
+}
+
+.probe-error .probe-dot {
+  background: #f87171;
+}
+
+.probe-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex: 1;
+}
+
+.probe-label {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.probe-chevron {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.probe-body {
+  border-top: 1px solid var(--border);
+  padding: 0.75rem 0.9rem;
+}
+
+.probe-open {
+  display: inline-block;
+  margin-bottom: 0.5rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.probe-body pre {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: #cfcfcf;
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
+
 #assistant {
   margin-top: 2rem;
 }

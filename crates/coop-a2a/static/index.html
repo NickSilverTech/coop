@@ -8,7 +8,6 @@
       content="Coop — A2A auth hub and Worldwide Agentic Web MVP agent site."
     />
     <title>Coop</title>
-    <link rel="stylesheet" href="./assistant.css" />
     <link rel="stylesheet" href="./coop.css" />
   </head>
   <body>
@@ -29,22 +28,52 @@
     <main>
       <section class="intro">
         <p>
-          This origin is Coop: authenticate callers, register adapters, route one
-          skill hop — and publish a portable Neuro SAN network browsers can run
-          (WAW MVP Profile 0.3).
+          This origin is Coop: authenticate callers, enforce assurance and fleet
+          membership, and route one skill hop to Lindle, MAS, MCP, or A2A peers.
         </p>
         <ul class="facts" id="hub-facts">
-          <li>Identity · Registry · Routing · Temporal Process</li>
+          <li>Identity · Registry · Routing · Optional Temporal HITL</li>
           <li>
-            Adapters: <code>agents_http</code> · <code>mas</code> ·
-            <code>mcp</code> · <code>peer</code>
+            Adapters: <code>lindle</code> · <code>mas</code> · <code>mcp</code> ·
+            <code>a2a_peer</code>
           </li>
           <li>
             Invoke: <code>POST /a2a</code> · Connect:
             <code>POST /agents/connect</code>
           </li>
         </ul>
-        <pre class="probes" id="probe-out">Checking /health and /ready…</pre>
+
+        <div class="probe-list" id="probe-list" aria-live="polite">
+          <details class="probe probe-loading" id="probe-health">
+            <summary>
+              <span class="probe-dot" aria-hidden="true"></span>
+              <span class="probe-summary">
+                <code>GET /health</code>
+                <span class="probe-label">Gateway liveness · checking…</span>
+              </span>
+              <span class="probe-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="probe-body">
+              <a class="probe-open" href="./health" target="_blank" rel="noreferrer">Open /health ↗</a>
+              <pre>checking…</pre>
+            </div>
+          </details>
+
+          <details class="probe probe-loading" id="probe-ready">
+            <summary>
+              <span class="probe-dot" aria-hidden="true"></span>
+              <span class="probe-summary">
+                <code>GET /ready</code>
+                <span class="probe-label">Redis &amp; connected adapters · checking…</span>
+              </span>
+              <span class="probe-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div class="probe-body">
+              <a class="probe-open" href="./ready" target="_blank" rel="noreferrer">Open /ready ↗</a>
+              <pre>checking…</pre>
+            </div>
+          </details>
+        </div>
       </section>
 
       <section class="arch" aria-labelledby="arch-heading">
@@ -162,49 +191,12 @@
         <pre class="probes" id="demo-out"></pre>
       </section>
 
-      <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
-        <h2 id="assistant-heading">Ask Coop</h2>
-        <p>
-          Browser runtime for the <code>coop_hub</code> network. Facts come from
-          this page’s actions and live probes on this same origin.
-        </p>
-        <p class="assistant-note">
-          Messages go to the LLM provider you choose below (BYOK). Public
-          artifacts:
-          <a href="./agent-manifest.json">manifest</a>,
-          <a href="./coop_hub.network.json">network</a>,
-          <a href="./links.json">links</a>. Peer network URL path:
-          <code>/coop_hub</code>.
-        </p>
-        <p id="assistant-status" role="status">
-          Connecting the assistant… If this stays, the assistant could not load;
-          the hub API still works.
-        </p>
-        <form id="demo-chat-form" class="demo-chat-form">
-          <input
-            id="demo-chat-input"
-            type="text"
-            placeholder="No-key demo: ask about /health, connect curl, HITL gate, or security…"
-            aria-label="No-key demo question"
-          />
-          <button type="submit">Ask (No-Key Demo)</button>
-        </form>
-        <pre class="probes" id="demo-chat-out" hidden></pre>
-        <div id="agent-app">
-          <div data-ns-slot="header"></div>
-          <div class="assistant-panels">
-            <div data-ns-slot="chat"></div>
-            <div data-ns-slot="agents"></div>
-          </div>
-          <div data-ns-slot="settings"></div>
-        </div>
-      </section>
     </main>
 
     <footer>
-      <span>Coop gateway · WAW MVP Profile 0.3 · Visitor BYOK keys stay in-browser</span>
+      <span>Coop gateway · AuthN · Assurance · One-Hop A2A</span>
       <a
-        href="https://montbaga.github.io/agent-customs/?inspect=https://coop-a2a-946555989276.europe-central2.run.app/"
+        href="https://montbaga.github.io/agent-customs/?inspect=https://coop-a2a-ukddwnxkhq-lm.a.run.app/"
         ><img
           src="https://montbaga.github.io/agent-customs/badge.svg"
           alt="Protected by Agent Customs"
@@ -212,8 +204,8 @@
           height="34"
       /></a>
       <a
-        href="https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md"
-        >Spec</a
+        href="https://github.com/PiotrZak/coop/blob/main/docs/API.md"
+        >API Docs</a
       >
     </footer>
 
@@ -224,23 +216,84 @@
       crossorigin="anonymous"
     ></script>
     <script type="module">
-      // Same-origin probes for the page (assistant also uses website_refresh_probes).
-      const out = document.getElementById('probe-out')
+      import { App } from './page.js'
+
       const base = window.location.origin
-      Promise.all(
-        ['/health', '/ready'].map(async (path) => {
+      async function loadProbe(elId, path, label) {
+        const el = document.getElementById(elId)
+        if (!el) return
+        const statusEl = el.querySelector('.probe-label')
+        const pre = el.querySelector('pre')
+        try {
+          const res = await fetch(base + path, {
+            headers: { Accept: 'application/json' },
+          })
+          const text = await res.text()
+          let formatted = text
           try {
-            const res = await fetch(base + path)
-            const text = await res.text()
-            return `${path} → ${res.status} ${text.slice(0, 120)}`
-          } catch (e) {
-            return `${path} → ${e instanceof Error ? e.message : 'error'}`
+            formatted = JSON.stringify(JSON.parse(text), null, 2)
+          } catch {
+            /* keep raw text */
           }
-        }),
-      ).then((lines) => {
-        out.textContent = lines.join('\n')
+          el.classList.remove('probe-loading')
+          el.classList.add(res.ok ? 'probe-ok' : 'probe-error')
+          if (statusEl) {
+            statusEl.textContent = `${label} · ${res.ok ? 'ok' : 'fail'} · ${res.status}`
+          }
+          if (pre) pre.textContent = formatted
+        } catch (e) {
+          el.classList.remove('probe-loading')
+          el.classList.add('probe-error')
+          if (statusEl) statusEl.textContent = `${label} · unreachable`
+          if (pre) {
+            pre.textContent = e instanceof Error ? e.message : 'request failed'
+          }
+        }
+      }
+
+      loadProbe('probe-health', '/health', 'Gateway liveness')
+      loadProbe('probe-ready', '/ready', 'Redis & connected adapters')
+
+      // Wire two-role synthetic HITL demo
+      const demoOut = document.getElementById('demo-out')
+      const reqBtn = document.getElementById('persona-requester')
+      const appBtn = document.getElementById('persona-approver')
+      function renderDemo() {
+        reqBtn?.classList.toggle('active', App.page.persona === 'requester')
+        appBtn?.classList.toggle('active', App.page.persona === 'approver')
+        if (demoOut) {
+          demoOut.textContent = JSON.stringify(
+            { persona: App.page.persona, gate: App.page.demoGate },
+            null,
+            2,
+          )
+        }
+      }
+      reqBtn?.addEventListener('click', () => {
+        App.page.setPersona('requester')
+        renderDemo()
       })
+      appBtn?.addEventListener('click', () => {
+        App.page.setPersona('approver')
+        renderDemo()
+      })
+      document.getElementById('gate-start')?.addEventListener('click', () => {
+        App.page.runDemoGate('start_draft')
+        renderDemo()
+      })
+      document.getElementById('gate-approve')?.addEventListener('click', () => {
+        App.page.runDemoGate('approve')
+        renderDemo()
+      })
+      document.getElementById('gate-changes')?.addEventListener('click', () => {
+        App.page.runDemoGate('changes')
+        renderDemo()
+      })
+      document.getElementById('gate-reject')?.addEventListener('click', () => {
+        App.page.runDemoGate('reject')
+        renderDemo()
+      })
+      renderDemo()
     </script>
-    <script type="module" src="./site.js"></script>
   </body>
 </html>
