@@ -14,6 +14,17 @@ export class App {
     // Same origin as this Coop gateway (WAW site + A2A API).
     coopUrl: defaultCoopUrl(),
     lastProbes: null,
+    persona: 'requester',
+    demoGate: {
+      synthetic: true,
+      gateId: 'human.review_drafts',
+      skill: 'contract.draft',
+      status: 'idle',
+      mismatch: 'volume_band_drift (synthetic sample)',
+      actor: 'operator-demo',
+      decision: null,
+      comment: null,
+    },
 
     getState() {
       return {
@@ -65,7 +76,105 @@ export class App {
           'Run the Rust gateway inside the browser',
         ],
         lastProbes: this.lastProbes,
+        persona: this.persona,
+        demoGate: this.demoGate,
       }
+    },
+
+    setPersona(role = 'requester') {
+      const allowed = ['requester', 'approver']
+      if (!allowed.includes(role)) {
+        return {
+          ok: false,
+          reason: `Unknown persona "${role}". Use requester or approver.`,
+        }
+      }
+      this.persona = role
+      this.demoGate = {
+        ...this.demoGate,
+        actor: role === 'requester' ? 'operator-demo' : 'approver-demo',
+      }
+      this.version += 1
+      return {
+        ok: true,
+        persona: this.persona,
+        demoGate: this.demoGate,
+      }
+    },
+
+    runDemoGate(action = 'start_draft', comment = '') {
+      const trimmed = typeof comment === 'string' ? comment.trim() : ''
+      if (action === 'start_draft') {
+        this.persona = 'requester'
+        this.demoGate = {
+          synthetic: true,
+          gateId: 'human.review_drafts',
+          skill: 'contract.draft',
+          status: 'needs_clause_review',
+          mismatch: 'volume_band_drift (synthetic sample)',
+          actor: 'operator-demo',
+          decision: null,
+          comment: null,
+        }
+        this.version += 1
+        return { ok: true, persona: this.persona, demoGate: this.demoGate }
+      }
+      const decisions = {
+        approve: 'approved',
+        changes: 'changes_requested',
+        reject: 'rejected',
+      }
+      if (!Object.hasOwn(decisions, action)) {
+        return {
+          ok: false,
+          reason: 'Unknown action. Use start_draft, approve, changes, or reject.',
+        }
+      }
+      this.persona = 'approver'
+      this.demoGate = {
+        ...this.demoGate,
+        status: decisions[action],
+        actor: 'approver-demo',
+        decision: action,
+        comment:
+          trimmed ||
+          (action === 'changes'
+            ? 'Align liability cap with prior MSA (synthetic demo).'
+            : null),
+      }
+      this.version += 1
+      return { ok: true, persona: this.persona, demoGate: this.demoGate }
+    },
+
+    async answerDemo(question = '') {
+      const q = String(question || '').trim().toLowerCase()
+      if (!q) {
+        return 'Ask about Coop architecture, /health, connect curl (mcp/lindle/mas/peer), or the two-role HITL demo.'
+      }
+      if (q.includes('health') || q.includes('ready') || q.includes('up')) {
+        await this.refreshProbes()
+        const h = this.lastProbes?.health
+        const r = this.lastProbes?.ready
+        return `Live probes (${this.coopUrl}): /health -> ${h?.http ?? 'err'}, /ready -> ${r?.http ?? 'err'}.`
+      }
+      if (q.includes('curl') || q.includes('connect') || q.includes('mcp')) {
+        const kind = q.includes('mas')
+          ? 'mas'
+          : q.includes('lindle') || q.includes('agents_http')
+            ? 'agents_http'
+            : q.includes('peer')
+              ? 'peer'
+              : 'mcp'
+        const snip = this.connectSnippet(kind)
+        return `${snip.note}\n\n${snip.curl}`
+      }
+      if (q.includes('gate') || q.includes('approv') || q.includes('persona') || q.includes('hitl')) {
+        return `Active persona: ${this.persona}. Synthetic HITL gate (${this.demoGate.gateId}): status=${this.demoGate.status}. Use the Persona Switch above to test Requester (start_draft) and Approver (approve/changes/reject).`
+      }
+      if (q.includes('key') || q.includes('mint') || q.includes('security')) {
+        return 'Security: Coop never mints API keys from this public page. Visitor BYOK keys stay in the browser and go straight to your LLM provider; Agent Customs guards partner calls and blocks credentials/PII.'
+      }
+      return 'Coop owns AuthN/Assurance/RBAC, fleet rosters, and one-hop A2A skill dispatch (Lindle, MAS, MCP, Peer). Deal truth lives in Lindle; multi-day waits live in Temporal. Add a BYOK key in AI model settings for full LLM mode.'
     },
 
     async refreshProbes() {

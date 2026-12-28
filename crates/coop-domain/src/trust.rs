@@ -137,7 +137,7 @@ impl Principal {
             );
         }
         let min = scope.min_assurance();
-        if assurance < min && !self.assurance_relax_allows(min) {
+        if !self.is_admin() && assurance < min && !self.assurance_relax_allows(min) {
             anyhow::bail!(
                 "principal {} assurance {assurance} below {min:?} for `{scope}` ({})",
                 self.agent_id,
@@ -183,7 +183,7 @@ impl Principal {
             .with_identity_revision(self.identity_revision);
         }
         let min = scope.min_assurance();
-        if assurance < min && !self.assurance_relax_allows(min) {
+        if !self.is_admin() && assurance < min && !self.assurance_relax_allows(min) {
             return AuthorizationDecision::deny(
                 self.agent_id.clone(),
                 agent_id,

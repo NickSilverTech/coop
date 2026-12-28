@@ -153,6 +153,7 @@ impl AgentBackendConfig {
         base_url: impl Into<String>,
         auth_secret: impl Into<String>,
     ) -> Self {
+        let base_url = base_url.into();
         let routes = kind.default_routes();
         let skills = if !routes.is_empty() {
             routes.iter().map(|r| r.skill.clone()).collect()
@@ -164,7 +165,11 @@ impl AgentBackendConfig {
         Self {
             id: id.unwrap_or_else(|| kind.default_id().into()),
             kind,
-            base_url: base_url.into().trim_end_matches('/').into(),
+            base_url: if kind == AgentBackendKind::Mcp {
+                base_url.trim().into()
+            } else {
+                base_url.trim_end_matches('/').into()
+            },
             auth_secret: auth_secret.into(),
             auth_style: kind.default_auth_style(),
             health_path: kind.default_health_path().into(),
