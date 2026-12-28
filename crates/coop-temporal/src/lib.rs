@@ -5,6 +5,7 @@ pub mod adapters;
 pub mod connect;
 pub mod domain;
 pub mod error;
+pub mod fleet_client;
 pub mod journey;
 pub mod onboard;
 pub mod ports;
@@ -19,6 +20,10 @@ pub use domain::{
     GateDecisionKind, HopResult, HopStatus, InvokeSkillArgs, CONTRACT_PIPELINE_DRAFT, TASK_QUEUE,
 };
 pub use error::{Error, Result as CoopTemporalResult};
+pub use fleet_client::{
+    describe_fleet_run, signal_fleet_run, start_fleet_run, FleetRunError, FleetSignalBody,
+    FleetStartBody, TemporalConfig,
+};
 pub use journey::{
     event_names, events, next_event, resolve_sequence, stage_for, ResolvedSequence, SequenceHop,
 };

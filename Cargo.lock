@@ -414,7 +414,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "temporalio-client",
  "thiserror",
  "tokio",
  "tower-http 0.7.1",
