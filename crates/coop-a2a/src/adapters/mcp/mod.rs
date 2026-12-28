@@ -275,7 +275,7 @@ mod tests {
         routing::post,
         Json, Router,
     };
-    use coop_registry::{mcp_config_with_auth, AuthStyle};
+    use coop_registry::{AgentBackendConfig, AgentBackendKind, AuthStyle};
     use serde_json::{json, Value};
     use std::sync::{Arc, Mutex};
 
@@ -324,13 +324,11 @@ mod tests {
     }
 
     fn client(base: String, skills: &[&str]) -> McpClient {
-        McpClient::new(mcp_config_with_auth(
-            "t",
-            base,
-            "",
-            skills.iter().map(|s| s.to_string()).collect(),
-            AuthStyle::Bearer,
-        ))
+        McpClient::new(
+            AgentBackendConfig::new(AgentBackendKind::Mcp, Some("t".into()), base, "")
+                .with_skills(skills.iter().map(|s| s.to_string()).collect())
+                .with_auth_style(AuthStyle::Bearer),
+        )
     }
 
     fn call() -> serde_json::Value {

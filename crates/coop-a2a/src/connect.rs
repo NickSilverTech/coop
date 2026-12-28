@@ -5,14 +5,11 @@ use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::card::McpBinding;
 use crate::registry_http::build_backend;
 use coop_domain::Fleet;
-use coop_registry::{
-    agents_http_config, mas_config, mcp_config_with_auth, peer_config, AgentBackendConfig,
-    AgentBackendKind, AuthStyle,
-};
+use coop_registry::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
 use serde::Deserialize;
 use std::sync::Arc;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct ConnectRequest {
     pub id: Option<String>,
     pub base_url: String,
@@ -32,6 +29,12 @@ pub struct ConnectRequest {
     /// Override adapter default tenant (Lindle path `{tenantId}` fallback).
     #[serde(default)]
     pub default_tenant_id: Option<String>,
+    /// Optional explicit skill→HTTP routes (overrides default catalog for `agents_http` / `mas`).
+    #[serde(default)]
+    pub routes: Option<Vec<SkillRoute>>,
+    /// Optional health check path override.
+    #[serde(default)]
+    pub health_path: Option<String>,
 }
 
 pub struct Connected {
@@ -52,7 +55,7 @@ fn opt(s: Option<String>) -> Option<String> {
 
 impl ConnectRequest {
     fn into_config(self) -> Result<(AgentBackendConfig, Option<String>, Option<String>), String> {
-        let kind = self
+        let kind_name = self
             .kind
             .as_deref()
             .unwrap_or("agents_http")
@@ -60,7 +63,7 @@ impl ConnectRequest {
             .to_ascii_lowercase();
         let trimmed = self.base_url.trim();
         // MCP base_url is the complete endpoint; preserve its path and trailing slash.
-        let base_url = if kind == "mcp" {
+        let base_url = if kind_name == "mcp" {
             trimmed.to_string()
         } else {
             trimmed.trim_end_matches('/').to_string()
@@ -69,42 +72,28 @@ impl ConnectRequest {
             return Err("base_url required".into());
         }
         let secret = self.auth_secret.trim();
-        // MCP may be anonymous (Pipeworx OCDS, Exa keyless search/fetch).
-        // Other kinds need a secret.
-        if secret.is_empty() && kind != "mcp" {
+        let kind = AgentBackendKind::parse(self.kind.as_deref().unwrap_or("agents_http"))?;
+        // MCP may be anonymous (e.g. Pipeworx OCDS); other kinds need a secret.
+        if secret.is_empty() && kind != AgentBackendKind::Mcp {
             return Err("auth_secret required".into());
         }
-        let id = opt(self.id);
-        let skills = self.skills.unwrap_or_default();
-        let fleet_id = opt(self.fleet_id);
-        let for_agent = opt(self.for_agent);
-        let default_tenant_id = opt(self.default_tenant_id);
-        let mut cfg = match kind.as_str() {
-            "agents_http" | "agents-http" => {
-                agents_http_config(id.unwrap_or_else(|| "agents-http".into()), base_url, secret)
-            }
-            "mas" => mas_config(id.unwrap_or_else(|| "mas".into()), base_url, secret),
-            "a2a_peer" | "peer" => peer_config(
-                id.unwrap_or_else(|| "peer".into()),
-                base_url,
-                secret,
-                skills,
-            ),
-            "mcp" => {
-                let id = id.unwrap_or_else(|| "mcp".into());
-                let style = parse_mcp_auth_style(self.auth_style.as_deref())?;
-                mcp_config_with_auth(id, base_url, secret, skills, style)
-            }
-            other => {
-                return Err(format!(
-                    "unsupported kind `{other}` (use agents_http, mas, a2a_peer, or mcp)"
-                ))
-            }
-        };
-        if let Some(tenant) = default_tenant_id {
-            cfg.default_tenant_id = tenant;
+        let mut cfg = AgentBackendConfig::new(kind, opt(self.id), base_url, secret);
+        if kind == AgentBackendKind::Mcp {
+            cfg = cfg.with_auth_style(parse_mcp_auth_style(self.auth_style.as_deref())?);
         }
-        Ok((cfg, fleet_id, for_agent))
+        if let Some(routes) = self.routes {
+            cfg = cfg.with_routes(routes);
+        }
+        if let Some(skills) = self.skills {
+            cfg = cfg.with_skills(skills);
+        }
+        if let Some(tenant) = opt(self.default_tenant_id) {
+            cfg = cfg.with_default_tenant_id(tenant);
+        }
+        if let Some(health) = opt(self.health_path) {
+            cfg = cfg.with_health_path(health);
+        }
+        Ok((cfg, opt(self.fleet_id), opt(self.for_agent)))
     }
 }
 
