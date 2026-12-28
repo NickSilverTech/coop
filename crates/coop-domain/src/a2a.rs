@@ -87,3 +87,83 @@ pub fn task_with_status(
 ) -> Task {
     Task::with_status(skill, status, artifact, echo)
 }
+
+/// Subset of a tool descriptor used to shape hop arguments.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ToolSchema {
+    pub properties: Vec<String>,
+    pub required: Vec<String>,
+    pub write: bool,
+}
+
+impl ToolSchema {
+    pub fn from_mcp_tool(tool: &serde_json::Value) -> Option<Self> {
+        let name = tool.get("name").and_then(|v| v.as_str())?;
+        if name.is_empty() {
+            return None;
+        }
+        let properties = tool
+            .pointer("/inputSchema/properties")
+            .and_then(|v| v.as_object())
+            .map(|obj| obj.keys().cloned().collect())
+            .unwrap_or_default();
+        let required = tool
+            .pointer("/inputSchema/required")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let read_only = tool
+            .pointer("/annotations/readOnlyHint")
+            .and_then(|v| v.as_bool());
+        let destructive = tool
+            .pointer("/annotations/destructiveHint")
+            .and_then(|v| v.as_bool());
+        Some(Self {
+            properties,
+            required,
+            write: destructive == Some(true) || read_only == Some(false),
+        })
+    }
+
+    pub fn accepts(&self, key: &str) -> bool {
+        self.properties.iter().any(|k| k == key)
+    }
+}
+
+pub fn tenant_from_data(data: &serde_json::Value) -> Option<String> {
+    ["tenant_id", "tenantId", "tenant"]
+        .iter()
+        .find_map(|key| data.get(*key).and_then(|v| v.as_str()))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+pub fn summarize_hops(hops: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    hops.iter()
+        .map(|h| {
+            serde_json::json!({
+                "id": h.get("id"),
+                "target_agent": h.get("target_agent"),
+                "skill": h.get("skill"),
+                "status": h.get("status"),
+                "error": h.get("error"),
+                "quality": h.get("quality"),
+            })
+        })
+        .collect()
+}
+
+/// Compact hop table from a sequence artifact JSON string (for Redis `hops_json`).
+pub fn hops_summary_json(artifact_json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(artifact_json).ok()?;
+    let hops = v
+        .pointer("/artifact/data/hops")
+        .or_else(|| v.pointer("/data/hops"))
+        .or_else(|| v.get("hops"))?
+        .as_array()?;
+    serde_json::to_string(&summarize_hops(hops)).ok()
+}

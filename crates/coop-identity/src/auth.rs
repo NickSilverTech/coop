@@ -10,7 +10,52 @@ use coop_domain::{
     Principal, Scope,
 };
 use http::HeaderMap;
+use std::fmt;
 use std::sync::Arc;
+
+/// Typed authentication error returned by [`IdentityAuth::authorize_decision`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IdentityError {
+    Unauthenticated(String),
+    Forbidden(String),
+    Unavailable(String),
+}
+
+impl IdentityError {
+    pub fn from_error(e: anyhow::Error) -> Self {
+        let msg = e.to_string();
+        let lower = msg.to_ascii_lowercase();
+        if lower.contains("credential_invalid")
+            || lower.contains("principal_disabled")
+            || lower.contains("missing credentials")
+            || lower.contains("invalid credentials")
+            || lower.contains("unauthenticated")
+            || lower.contains("untrusted mtls")
+            || lower.contains("conflicting credentials")
+            || lower.contains("jwt validation")
+            || lower.contains("identity_mapping_missing")
+        {
+            Self::Unauthenticated(msg)
+        } else if lower.contains("identity unavailable")
+            || lower.contains("redis")
+            || lower.contains("connection")
+        {
+            Self::Unavailable(msg)
+        } else {
+            Self::Forbidden(msg)
+        }
+    }
+}
+
+impl fmt::Display for IdentityError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unauthenticated(m) | Self::Forbidden(m) | Self::Unavailable(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for IdentityError {}
 
 #[derive(Clone)]
 pub struct IdentityAuth {
@@ -188,8 +233,14 @@ impl IdentityAuth {
         &self,
         headers: &HeaderMap,
         scope: Scope,
-    ) -> Result<(Principal, AuthenticationEvidence, AuthorizationDecision)> {
-        let (principal, proof) = self.authenticate(headers).await?;
+    ) -> std::result::Result<
+        (Principal, AuthenticationEvidence, AuthorizationDecision),
+        IdentityError,
+    > {
+        let (principal, proof) = self
+            .authenticate(headers)
+            .await
+            .map_err(IdentityError::from_error)?;
         let evidence = AuthenticationEvidence::from_proof(proof);
         let decision = principal.decide_scope(scope, proof);
         Ok((principal, evidence, decision))

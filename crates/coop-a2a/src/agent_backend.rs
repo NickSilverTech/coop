@@ -3,7 +3,7 @@
 use crate::models::{JsonRpcRequest, JsonRpcResponse};
 use anyhow::Result;
 use async_trait::async_trait;
-use coop_recipes::ToolSchema;
+use coop_domain::ToolSchema;
 use coop_registry::AgentBackendConfig;
 use std::sync::{Arc, RwLock};
 

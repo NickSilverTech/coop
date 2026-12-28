@@ -4,13 +4,13 @@ mod membership;
 mod results;
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
-use crate::models::{audit_decision, auth_failure, JsonRpcRequest, JsonRpcResponse};
+use crate::models::{audit_decision, JsonRpcRequest, JsonRpcResponse};
 use crate::observability::{observe_root, SpanAttrs};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use coop_domain::{AssuranceLevel, AuthorizationDecision, Fleet, IdentityProof, Principal};
-use coop_identity::IdentityAuth;
+use coop_identity::{IdentityAuth, IdentityError};
 use serde_json::json;
 use std::sync::{Arc, RwLock};
 
@@ -277,12 +277,15 @@ impl HubService {
             .authorize_decision(headers, scope)
             .await
             .map_err(|e| {
-                let msg = e.to_string();
-                let (status, code) = auth_failure(&msg);
+                let (status, code) = match &e {
+                    IdentityError::Unauthenticated(_) => (StatusCode::UNAUTHORIZED, -32001),
+                    IdentityError::Forbidden(_) => (StatusCode::FORBIDDEN, -32003),
+                    IdentityError::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, -32004),
+                };
                 HubError::Auth {
                     status,
                     code,
-                    message: format!("{status}: {msg}"),
+                    message: format!("{status}: {e}"),
                 }
             })?;
         audit_decision("a2a.scope", &decision);

@@ -1,6 +1,6 @@
 //! MCP `tools/call` payload extraction and stub/error classification.
 
-use crate::domain::{summarize_hops, HopQuality};
+use crate::domain::HopQuality;
 use serde_json::Value;
 
 pub fn coverage_countries(payload: &Value) -> Vec<String> {
@@ -124,13 +124,7 @@ pub fn search_result_empty(hop: &Value) -> bool {
         .is_some_and(|rows| rows.is_empty())
 }
 
-pub fn tenant_from_data(data: &Value) -> Option<String> {
-    ["tenant_id", "tenantId", "tenant"]
-        .iter()
-        .find_map(|key| data.get(*key).and_then(|v| v.as_str()))
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-}
+pub use coop_domain::{hops_summary_json, tenant_from_data};
 
 fn looks_stub(s: &str, skill: &str) -> bool {
     s.starts_with("ok:") || (s.contains("ok:") && s.contains(skill))
@@ -168,17 +162,6 @@ pub fn classify_payload(skill: &str, payload: &Value) -> HopQuality {
         }
     }
     HopQuality::Real
-}
-
-/// Compact hop table from a sequence artifact JSON string (for Redis `hops_json`).
-pub fn hops_summary_json(artifact_json: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(artifact_json).ok()?;
-    let hops = v
-        .pointer("/artifact/data/hops")
-        .or_else(|| v.pointer("/data/hops"))
-        .or_else(|| v.get("hops"))?
-        .as_array()?;
-    serde_json::to_string(&summarize_hops(hops)).ok()
 }
 
 #[cfg(test)]

@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 pub(super) fn message_data_tenant(req: &JsonRpcRequest) -> Option<String> {
     let data = message_from_params(&req.params).data_value()?;
-    coop_recipes::tenant_from_data(&data)
-        .or_else(|| data.get("data").and_then(coop_recipes::tenant_from_data))
+    coop_domain::tenant_from_data(&data)
+        .or_else(|| data.get("data").and_then(coop_domain::tenant_from_data))
 }
 
 /// Best-effort hop persistence (`coop:result:*`). Soft-fail unless Redis is required.
@@ -53,7 +53,7 @@ pub(super) fn persist_result(
             .unwrap_or_else(|| "{}".into())
     };
     let created_at = crate::unix_millis();
-    let hops_json = coop_recipes::hops_summary_json(&artifact_json);
+    let hops_json = coop_domain::hops_summary_json(&artifact_json);
     let stored = coop_store::StoredResult {
         task_id: resp.id.clone(),
         fleet_id: fleet_decision.fleet_id.clone(),

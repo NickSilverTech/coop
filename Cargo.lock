@@ -407,7 +407,6 @@ dependencies = [
  "clap",
  "coop-domain",
  "coop-identity",
- "coop-recipes",
  "coop-registry",
  "coop-store",
  "coop-temporal",
@@ -452,6 +451,7 @@ name = "coop-recipes"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "coop-domain",
  "serde_json",
 ]
 

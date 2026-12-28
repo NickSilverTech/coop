@@ -244,20 +244,7 @@ pub fn derive_run_state(
     }
 }
 
-pub fn summarize_hops(hops: &[Value]) -> Vec<Value> {
-    hops.iter()
-        .map(|h| {
-            json!({
-                "id": h.get("id"),
-                "target_agent": h.get("target_agent"),
-                "skill": h.get("skill"),
-                "status": h.get("status"),
-                "error": h.get("error"),
-                "quality": h.get("quality"),
-            })
-        })
-        .collect()
-}
+pub use coop_domain::summarize_hops;
 
 #[cfg(test)]
 mod tests {

@@ -20,11 +20,11 @@ pub use runs::{fleet_signal, fleet_start, fleet_status};
 
 use crate::card::McpBinding;
 use crate::hub::HubService;
-use crate::models::{audit_decision, auth_failure};
+use crate::models::audit_decision;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use coop_domain::{AuthenticationEvidence, AuthorizationDecision, Fleet, Principal, Scope};
-use coop_identity::IdentityAuth;
+use coop_identity::{IdentityAuth, IdentityError};
 use coop_store::CoopStore;
 use coop_temporal::TemporalConfig;
 use std::sync::{Arc, RwLock};
@@ -92,9 +92,12 @@ pub(crate) async fn authorize_scope(
 ) -> Result<(Principal, AuthenticationEvidence, AuthorizationDecision), Response> {
     let (principal, evidence, decision) =
         auth.authorize_decision(headers, scope).await.map_err(|e| {
-            let msg = e.to_string();
-            let (status, _) = auth_failure(&msg);
-            json_error(status, msg)
+            let status = match &e {
+                IdentityError::Unauthenticated(_) => StatusCode::UNAUTHORIZED,
+                IdentityError::Forbidden(_) => StatusCode::FORBIDDEN,
+                IdentityError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+            };
+            json_error(status, e.to_string())
         })?;
     audit_decision(audit_event, &decision);
     if !decision.allowed {

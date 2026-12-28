@@ -7,7 +7,7 @@ use crate::models::{
 };
 use crate::observability::{observe_child, SpanAttrs};
 use anyhow::{anyhow, bail, Context, Result};
-use coop_recipes::ToolSchema;
+use coop_domain::ToolSchema;
 use coop_registry::AgentBackendConfig;
 use serde_json::{json, Value};
 use std::collections::HashMap;
