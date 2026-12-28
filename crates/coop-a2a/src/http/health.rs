@@ -27,44 +27,32 @@ pub async fn ready(State(s): State<AppState>) -> impl IntoResponse {
 }
 
 async fn build_ready_report(s: &AppState) -> Value {
-    let redis = check_redis(s).await;
-    let temporal = check_temporal(&s.temporal).await;
-    let agents = check_agents(s).await;
+    let (redis, temporal, agents) =
+        tokio::join!(check_redis(s), check_temporal(&s.temporal), check_agents(s));
     let connectors = connectors_from_agents(&agents);
 
     let fleets_n = s.read_fleets().len();
-    let agents_n = agents["items"].as_array().map(|a| a.len()).unwrap_or(0);
+    let agents_n = agents["items"].as_array().map_or(0, Vec::len);
     let connectors_n = connectors["connected"].as_u64().unwrap_or(0);
     let agents_ok = agents["ok"].as_bool() == Some(true);
     let connectors_ok = connectors["ok"].as_bool() == Some(true);
     let redis_ok = redis["ok"].as_bool() == Some(true);
     let temporal_ok = temporal["ok"].as_bool() == Some(true);
 
-    // Identity + Routing are in-process once the gateway is up.
-    let identity = json!({ "ok": true, "auth": "loaded" });
-    let routing = json!({ "ok": true, "hub": "loaded" });
-    let registry = json!({
-        "ok": redis_ok && agents_ok,
-        "agents": agents_n,
-        "connectors": connectors_n,
-        "fleets": fleets_n,
-        "store": if s.store.is_some() { "redis" } else { "memory" },
-    });
-    let process = json!({
-        "ok": temporal_ok,
-        "temporal": &temporal,
-    });
-
-    let ok = redis_ok && temporal_ok && agents_ok && connectors_ok;
-
     json!({
-        "ok": ok,
+        "ok": redis_ok && temporal_ok && agents_ok && connectors_ok,
         "role": "auth_hub",
         "bounded_contexts": {
-            "identity": identity,
-            "registry": registry,
-            "routing": routing,
-            "process": process,
+            "identity": { "ok": true, "auth": "loaded" },
+            "registry": {
+                "ok": redis_ok && agents_ok,
+                "agents": agents_n,
+                "connectors": connectors_n,
+                "fleets": fleets_n,
+                "store": if s.store.is_some() { "redis" } else { "memory" },
+            },
+            "routing": { "ok": true, "hub": "loaded" },
+            "process": { "ok": temporal_ok, "temporal": &temporal },
         },
         "dependencies": {
             "redis": redis,
@@ -133,35 +121,45 @@ async fn check_agents(app: &AppState) -> Value {
         });
     }
 
-    let mut items = Vec::with_capacity(backends.len());
-    let mut all_ok = true;
-    for backend in backends {
-        let cfg = backend.config();
-        let id = backend.id().to_string();
-        let kind = cfg.kind;
-        let base_url = cfg.base_url.clone();
-        let skills = cfg.skills.clone();
-        let result = tokio::time::timeout(Duration::from_secs(3), backend.ensure_ready()).await;
-        let (ok, error) = match result {
-            Ok(Ok(())) => (true, None),
-            Ok(Err(e)) => (false, Some(e.to_string())),
-            Err(_) => (false, Some("timeout".into())),
-        };
-        if !ok {
-            all_ok = false;
-        }
-        let mut item = json!({
-            "id": id,
-            "kind": kind,
-            "base_url": base_url,
-            "skills": skills,
-            "ok": ok,
+    let mut set = tokio::task::JoinSet::new();
+    for (idx, backend) in backends.into_iter().enumerate() {
+        set.spawn(async move {
+            let cfg = backend.config();
+            let (id, kind, base_url, skills) = (
+                backend.id().to_string(),
+                cfg.kind,
+                cfg.base_url.clone(),
+                cfg.skills.clone(),
+            );
+            let error =
+                match tokio::time::timeout(Duration::from_secs(3), backend.ensure_ready()).await {
+                    Ok(Ok(())) => None,
+                    Ok(Err(e)) => Some(e.to_string()),
+                    Err(_) => Some("timeout".into()),
+                };
+            let mut item = json!({
+                "id": id,
+                "kind": kind,
+                "base_url": base_url,
+                "skills": skills,
+                "ok": error.is_none(),
+            });
+            if let Some(err) = error {
+                item["error"] = json!(err);
+            }
+            (idx, item)
         });
-        if let Some(err) = error {
-            item["error"] = json!(err);
-        }
-        items.push(item);
     }
+
+    let mut results = Vec::new();
+    while let Some(res) = set.join_next().await {
+        if let Ok(pair) = res {
+            results.push(pair);
+        }
+    }
+    results.sort_by_key(|(idx, _)| *idx);
+    let items: Vec<Value> = results.into_iter().map(|(_, item)| item).collect();
+    let all_ok = items.iter().all(|i| i["ok"].as_bool() == Some(true));
 
     json!({
         "ok": all_ok,

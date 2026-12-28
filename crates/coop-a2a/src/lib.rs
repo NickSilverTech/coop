@@ -20,6 +20,24 @@ pub use card::{AgentCapabilities, AgentCard, AgentExtension, McpBinding};
 pub use hub::{AuthContext, HubError, HubService};
 pub use models::*;
 
+pub(crate) fn env_nonempty(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+pub(crate) fn env_flag(name: &str) -> bool {
+    matches!(
+        env_nonempty(name)
+            .as_deref()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes"
+    )
+}
+
 pub(crate) fn unix_millis() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -78,26 +78,13 @@ impl IntoResponse for HubError {
     }
 }
 
-fn env_flag(name: &str) -> bool {
-    matches!(
-        std::env::var(name)
-            .ok()
-            .as_deref()
-            .map(str::trim)
-            .unwrap_or("")
-            .to_ascii_lowercase()
-            .as_str(),
-        "1" | "true" | "yes"
-    )
-}
-
 /// `COOP_DEV_OPEN_FLEETS=1` — allow A2A when no fleets are loaded (local only).
 pub fn dev_open_fleets() -> bool {
-    env_flag("COOP_DEV_OPEN_FLEETS")
+    crate::env_flag("COOP_DEV_OPEN_FLEETS")
 }
 
 pub(crate) fn require_redis() -> bool {
-    env_flag("COOP_REQUIRE_REDIS")
+    crate::env_flag("COOP_REQUIRE_REDIS")
 }
 
 impl HubService {

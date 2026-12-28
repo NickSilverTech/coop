@@ -70,12 +70,7 @@ struct Langfuse {
 
 static CLIENT: OnceLock<Option<Arc<Langfuse>>> = OnceLock::new();
 
-fn env_nonempty(key: &str) -> Option<String> {
-    std::env::var(key)
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-}
+use crate::env_nonempty;
 
 impl Langfuse {
     fn global() -> Option<Arc<Self>> {
