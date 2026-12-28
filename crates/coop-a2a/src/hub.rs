@@ -752,7 +752,7 @@ mod tests {
     fn test_hub(fleets: Vec<Fleet>) -> HubService {
         use coop_identity::ApiKeyDirectory;
         HubService::new(
-            Arc::new(IdentityAuth::new(ApiKeyDirectory::demo(), None, None)),
+            Arc::new(IdentityAuth::new(ApiKeyDirectory::new(), None, None)),
             AgentRegistry::default(),
             Arc::new(RwLock::new(fleets)),
         )

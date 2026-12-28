@@ -1,7 +1,47 @@
 use coop_domain::{AssuranceLevel, IdentityProof, Principal, Role, Scope};
-use coop_identity::{ApiKeyDirectory, IdentityAuth};
+use coop_identity::{ApiKeyDirectory, IdentityAuth, MtlsDirectory};
 use coop_registry::for_skill;
 use http::header::{HeaderMap, HeaderValue, AUTHORIZATION};
+
+fn test_principal(id: &str, role: Role, fleet_ids: &[&str]) -> Principal {
+    Principal {
+        agent_id: id.into(),
+        tenant_id: "shared".into(),
+        roles: vec![role],
+        fleet_ids: fleet_ids.iter().map(|s| (*s).into()).collect(),
+        status: Default::default(),
+        identity_revision: 0,
+    }
+}
+
+fn demo_keys() -> ApiKeyDirectory {
+    let mut d = ApiKeyDirectory::new();
+    d.register(
+        "operator-demo-key",
+        test_principal("operator", Role::Operator, &[]),
+    );
+    d.register(
+        "reader-demo-key",
+        test_principal("reader", Role::Reader, &[]),
+    );
+    d.register(
+        "gateway-service-key",
+        test_principal("coop-gateway", Role::Service, &["procurement"]),
+    );
+    d.register(
+        "admin-demo-key",
+        test_principal("coop-admin", Role::Admin, &[]),
+    );
+    d
+}
+
+fn demo_mtls() -> MtlsDirectory {
+    let mut d = MtlsDirectory::new();
+    let p = test_principal("operator", Role::Operator, &[]);
+    d.register("operator.agents.local", p.clone());
+    d.register("CN=operator.agents.local", p);
+    d
+}
 
 fn bearer(key: &str) -> HeaderMap {
     let mut h = HeaderMap::new();
@@ -14,7 +54,7 @@ fn bearer(key: &str) -> HeaderMap {
 
 #[tokio::test]
 async fn operator_ok_reader_denied_admin_not_act() {
-    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
+    let auth = IdentityAuth::new(demo_keys(), None, None);
     auth.authenticate_and_authorize(&bearer("operator-demo-key"), Scope::TaskExecute)
         .await
         .unwrap();
@@ -92,7 +132,7 @@ fn assurance_independent_of_roles() {
 /// Shape expected from gateway `GET /whoami` (AuthN + assurance, no skill).
 #[test]
 fn whoami_introspection_payload() {
-    let dir = ApiKeyDirectory::demo();
+    let dir = demo_keys();
     let p = dir.authenticate(&bearer("operator-demo-key")).unwrap();
     let proof = IdentityProof::SharedSecret;
     let assurance = p.assurance(proof);
@@ -115,7 +155,7 @@ fn whoami_introspection_payload() {
 
 #[test]
 fn gateway_service_key_has_procurement_fleet_scope() {
-    let dir = ApiKeyDirectory::demo();
+    let dir = demo_keys();
     let p = dir.authenticate(&bearer("gateway-service-key")).unwrap();
     assert!(p.has_fleet_scope("procurement"));
     assert!(!p.has_fleet_scope("other"));
@@ -160,7 +200,7 @@ fn permissions_stable_across_proof() {
 
 #[tokio::test]
 async fn revoked_credential_rejected() {
-    let mut dir = ApiKeyDirectory::demo();
+    let mut dir = demo_keys();
     dir.revoke_key("operator-demo-key");
     let auth = IdentityAuth::new(dir, None, None);
     let err = auth
@@ -173,7 +213,7 @@ async fn revoked_credential_rejected() {
 
 #[tokio::test]
 async fn disabled_principal_rejected() {
-    let mut dir = ApiKeyDirectory::demo();
+    let mut dir = demo_keys();
     dir.disable_principal("operator");
     let auth = IdentityAuth::new(dir, None, None);
     let err = auth
@@ -186,7 +226,7 @@ async fn disabled_principal_rejected() {
 
 #[tokio::test]
 async fn forged_mtls_headers_rejected_when_mtls_disabled() {
-    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
+    let auth = IdentityAuth::new(demo_keys(), None, None);
     let mut h = bearer("operator-demo-key");
     h.insert("x-ssl-client-verify", HeaderValue::from_static("SUCCESS"));
     h.insert(
@@ -200,7 +240,7 @@ async fn forged_mtls_headers_rejected_when_mtls_disabled() {
 #[tokio::test]
 async fn body_agent_id_not_used_for_authn() {
     // AuthN identity comes from the credential directory, never from a body field.
-    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
+    let auth = IdentityAuth::new(demo_keys(), None, None);
     let (p, _) = auth
         .authenticate(&bearer("operator-demo-key"))
         .await
@@ -211,8 +251,8 @@ async fn body_agent_id_not_used_for_authn() {
 
 #[tokio::test]
 async fn conflicting_mtls_and_api_key_rejected() {
-    use coop_identity::MtlsDirectory;
-    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, Some(MtlsDirectory::demo()));
+    let _ = MtlsDirectory::new();
+    let auth = IdentityAuth::new(demo_keys(), None, Some(demo_mtls()));
     let mut h = bearer("gateway-service-key"); // coop-gateway
     h.insert("x-ssl-client-verify", HeaderValue::from_static("SUCCESS"));
     h.insert(
@@ -253,7 +293,7 @@ async fn jwt_maps_via_directory_not_token_roles() {
         &EncodingKey::from_secret(b"secret"),
     )
     .unwrap();
-    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), Some(jwt), None);
+    let auth = IdentityAuth::new(demo_keys(), Some(jwt), None);
     let mut h = HeaderMap::new();
     h.insert(
         AUTHORIZATION,
@@ -325,7 +365,7 @@ async fn conflicting_jwt_and_api_key_rejected() {
         &EncodingKey::from_secret(b"secret"),
     )
     .unwrap();
-    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), Some(jwt), None);
+    let auth = IdentityAuth::new(demo_keys(), Some(jwt), None);
     let mut h = HeaderMap::new();
     h.insert(
         AUTHORIZATION,
@@ -346,7 +386,7 @@ fn service_cannot_policy_write_admin_can() {
 #[tokio::test]
 async fn operator_and_service_denied_identity_provision() {
     std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
-    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
+    let auth = IdentityAuth::new(demo_keys(), None, None);
     let (_, _, op) = auth
         .authorize_decision(&bearer("operator-demo-key"), Scope::PolicyWrite)
         .await

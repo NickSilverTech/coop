@@ -442,10 +442,7 @@ dependencies = [
  "coop-domain",
  "http",
  "jsonwebtoken",
- "reqwest",
  "serde",
- "serde_json",
- "tracing",
 ]
 
 [[package]]
