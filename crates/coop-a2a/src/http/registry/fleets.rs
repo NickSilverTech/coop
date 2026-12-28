@@ -369,7 +369,7 @@ async fn load_fleet(s: &AppState, id: &str) -> Result<Option<Fleet>, axum::respo
             )
         })
     } else {
-        Ok(s.read_fleets().into_iter().find(|f| f.id == id))
+        Ok(s.with_fleets(|fleets| fleets.iter().find(|f| f.id == id).cloned()))
     }
 }
 

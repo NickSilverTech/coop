@@ -41,12 +41,16 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn read_fleets(&self) -> Vec<Fleet> {
-        self.hub
-            .fleets()
+    pub fn with_fleets<R>(&self, f: impl FnOnce(&[Fleet]) -> R) -> R {
+        let arc = self.hub.fleets();
+        let guard = arc
             .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        f(&guard)
+    }
+
+    pub fn read_fleets(&self) -> Vec<Fleet> {
+        self.with_fleets(<[Fleet]>::to_vec)
     }
 
     pub fn fleets_handle(&self) -> Arc<RwLock<Vec<Fleet>>> {

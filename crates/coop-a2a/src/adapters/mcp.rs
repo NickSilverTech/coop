@@ -102,11 +102,13 @@ impl McpClient {
                         return Err(anyhow!("MCP tools/call error: {err}"));
                     }
                     let result = resp.get("result").cloned().unwrap_or(resp);
-                    sink.set_output(json!({
-                        "tool": name,
-                        "tenant_id": tenant,
-                        "result": result.clone(),
-                    }));
+                    sink.set_output_with(|| {
+                        json!({
+                            "tool": name,
+                            "tenant_id": tenant,
+                            "result": result.clone(),
+                        })
+                    });
                     Ok(result)
                 }
                 Err(e) => {

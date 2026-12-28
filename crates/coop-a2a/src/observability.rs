@@ -32,28 +32,45 @@ pub struct SpanAttrs {
 }
 
 /// Mutable handle so callers can attach output / errors after the work finishes.
+/// When Langfuse is disabled, holds `None` so updates are zero-cost no-ops.
 #[derive(Clone)]
-pub struct SpanSink(Arc<Mutex<SpanAttrs>>);
+pub struct SpanSink(Option<Arc<Mutex<SpanAttrs>>>);
 
 impl SpanSink {
+    pub fn is_enabled(&self) -> bool {
+        self.0.is_some()
+    }
+
     pub fn set_output(&self, output: Value) {
-        if let Ok(mut g) = self.0.lock() {
-            g.output = Some(output);
+        if let Some(inner) = &self.0 {
+            if let Ok(mut g) = inner.lock() {
+                g.output = Some(output);
+            }
+        }
+    }
+
+    pub fn set_output_with(&self, f: impl FnOnce() -> Value) {
+        if self.0.is_some() {
+            self.set_output(f());
         }
     }
 
     pub fn set_error(&self, message: impl Into<String>) {
-        if let Ok(mut g) = self.0.lock() {
-            g.level = Some("ERROR");
-            g.status_message = Some(message.into());
+        if let Some(inner) = &self.0 {
+            if let Ok(mut g) = inner.lock() {
+                g.level = Some("ERROR");
+                g.status_message = Some(message.into());
+            }
         }
     }
 
     pub fn merge_metadata(&self, extra: Value) {
-        if let Ok(mut g) = self.0.lock() {
-            if let (Some(dst), Some(src)) = (g.metadata.as_object_mut(), extra.as_object()) {
-                for (k, v) in src {
-                    dst.insert(k.clone(), v.clone());
+        if let Some(inner) = &self.0 {
+            if let Ok(mut g) = inner.lock() {
+                if let (Some(dst), Some(src)) = (g.metadata.as_object_mut(), extra.as_object()) {
+                    for (k, v) in src {
+                        dst.insert(k.clone(), v.clone());
+                    }
                 }
             }
         }
@@ -288,15 +305,19 @@ where
 {
     let span_id = new_span_id();
     let start_ns = now_nanos();
-    let sink = SpanSink(Arc::new(Mutex::new(attrs)));
+    let inner = Arc::new(Mutex::new(attrs));
+    let sink = SpanSink(Some(inner.clone()));
     let ctx = SpanCtx {
         trace_id: trace_id.clone(),
         span_id: span_id.clone(),
     };
-    let result = SPAN_CTX.scope(ctx, f(sink.clone())).await;
+    let result = SPAN_CTX.scope(ctx, f(sink)).await;
     let end_ns = now_nanos();
     if should_export(&result) {
-        let attrs = sink.0.lock().map(|g| g.clone()).unwrap_or_default();
+        let attrs = inner
+            .lock()
+            .map(|mut g| std::mem::take(&mut *g))
+            .unwrap_or_default();
         let span = build_span(
             name,
             &trace_id,
@@ -334,7 +355,7 @@ where
 {
     match Langfuse::global() {
         Some(client) => run_span(client, name, new_trace_id(), None, attrs, f, should_export).await,
-        None => f(SpanSink(Arc::new(Mutex::new(attrs)))).await,
+        None => f(SpanSink(None)).await,
     }
 }
 
@@ -345,10 +366,10 @@ where
     Fut: Future<Output = T>,
 {
     let Some(client) = Langfuse::global() else {
-        return f(SpanSink(Arc::new(Mutex::new(attrs)))).await;
+        return f(SpanSink(None)).await;
     };
     let Ok(parent) = SPAN_CTX.try_with(|c| c.clone()) else {
-        return f(SpanSink(Arc::new(Mutex::new(attrs)))).await;
+        return f(SpanSink(None)).await;
     };
     run_span(
         client,

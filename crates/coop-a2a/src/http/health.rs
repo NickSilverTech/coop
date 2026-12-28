@@ -31,7 +31,7 @@ async fn build_ready_report(s: &AppState) -> Value {
         tokio::join!(check_redis(s), check_temporal(&s.temporal), check_agents(s));
     let connectors = connectors_from_agents(&agents);
 
-    let fleets_n = s.read_fleets().len();
+    let fleets_n = s.with_fleets(<[coop_domain::Fleet]>::len);
     let agents_n = agents["items"].as_array().map_or(0, Vec::len);
     let connectors_n = connectors["connected"].as_u64().unwrap_or(0);
     let agents_ok = agents["ok"].as_bool() == Some(true);

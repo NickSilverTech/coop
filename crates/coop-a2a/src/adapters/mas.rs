@@ -71,11 +71,13 @@ impl AgentBackend for MasHttpClient {
         observe_child("mas.dispatch", attrs, |sink| async move {
             match self.forward(skill, &message).await {
                 Ok(data) => {
-                    sink.set_output(json!({
-                        "skill": skill,
-                        "agent_id": self.base.cfg.id,
-                        "data": data.clone(),
-                    }));
+                    sink.set_output_with(|| {
+                        json!({
+                            "skill": skill,
+                            "agent_id": self.base.cfg.id,
+                            "data": data.clone(),
+                        })
+                    });
                     let task = completed_task(
                         skill,
                         Artifact {

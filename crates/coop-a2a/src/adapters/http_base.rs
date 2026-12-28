@@ -4,6 +4,21 @@ use anyhow::{bail, Context, Result};
 use coop_registry::{AgentBackendConfig, AuthStyle, SkillRoute};
 use reqwest::{Client, RequestBuilder};
 use serde_json::{json, Value};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+static SHARED_HTTP: OnceLock<Client> = OnceLock::new();
+
+pub(crate) fn shared_http() -> Client {
+    SHARED_HTTP
+        .get_or_init(|| {
+            Client::builder()
+                .timeout(Duration::from_secs(30))
+                .build()
+                .unwrap_or_else(|_| Client::new())
+        })
+        .clone()
+}
 
 #[derive(Clone)]
 pub struct HttpBackendBase {
@@ -14,7 +29,7 @@ pub struct HttpBackendBase {
 impl HttpBackendBase {
     pub fn new(cfg: AgentBackendConfig) -> Self {
         Self {
-            http: Client::new(),
+            http: shared_http(),
             cfg,
         }
     }

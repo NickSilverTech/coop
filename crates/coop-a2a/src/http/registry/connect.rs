@@ -117,7 +117,7 @@ async fn authorize_connect_fleet(
     if let Err(e) = s.hub.sync_fleets().await {
         return Err(json_error(e.http_status(), e.to_string()));
     }
-    let exists = s.read_fleets().iter().any(|f| f.id == fleet_id);
+    let exists = s.with_fleets(|fleets| fleets.iter().any(|f| f.id == fleet_id));
     if exists {
         match s
             .hub

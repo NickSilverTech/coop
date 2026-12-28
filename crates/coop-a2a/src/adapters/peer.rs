@@ -58,10 +58,12 @@ impl AgentBackend for A2aPeerClient {
                 .with_context(|| format!("forward to `{}`", self.cfg.id))
             {
                 Ok(resp) => {
-                    sink.set_output(json!({
-                        "peer": self.cfg.id,
-                        "response": resp.clone(),
-                    }));
+                    sink.set_output_with(|| {
+                        json!({
+                            "peer": self.cfg.id,
+                            "response": resp.clone(),
+                        })
+                    });
                     Ok(resp)
                 }
                 Err(e) => {
