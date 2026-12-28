@@ -16,10 +16,9 @@ pub use registry::{
 };
 pub use routing::a2a_rpc;
 
-use crate::auth_audit::audit_decision;
 use crate::card::McpBinding;
 use crate::hub::HubService;
-use crate::models::auth_failure;
+use crate::models::{audit_decision, auth_failure};
 use crate::temporal_fleet::TemporalConfig;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};

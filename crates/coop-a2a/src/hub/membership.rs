@@ -1,8 +1,7 @@
 //! Fleet membership and tenant-alignment policy (Routing BC domain rules).
 
 use super::{dev_open_fleets, AuthContext, HubError};
-use crate::auth_audit::audit_decision;
-use crate::models::JsonRpcRequest;
+use crate::models::{audit_decision, JsonRpcRequest};
 use axum::http::StatusCode;
 use coop_domain::{AssuranceLevel, AuthorizationDecision, DenialReason, Fleet, Principal};
 

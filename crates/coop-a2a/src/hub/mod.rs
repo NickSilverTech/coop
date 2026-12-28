@@ -4,8 +4,7 @@ mod membership;
 mod results;
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
-use crate::auth_audit::audit_decision;
-use crate::models::{auth_failure, JsonRpcRequest, JsonRpcResponse};
+use crate::models::{audit_decision, auth_failure, JsonRpcRequest, JsonRpcResponse};
 use crate::observability::{observe_root, SpanAttrs};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};

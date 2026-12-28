@@ -1,8 +1,8 @@
 //! Fleet Temporal control — start / signal / status (PLAN_ONBOARDING T5 MVP).
 
-use crate::auth_audit::audit_decision;
 use crate::http::AppState;
 use crate::hub::HubService;
+use crate::models::audit_decision;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
@@ -170,15 +170,9 @@ pub async fn fleet_start(
             Ok(v) => v,
             Err(resp) => return *resp,
         };
-    let client = match connect().await {
+    let client = match connect_temporal().await {
         Ok(c) => c,
-        Err(e) => {
-            return (
-                axum::http::StatusCode::BAD_GATEWAY,
-                Json(json!({ "error": format!("temporal connect: {e}") })),
-            )
-                .into_response();
-        }
+        Err(resp) => return *resp,
     };
 
     let Some(kind) = WorkflowKind::parse(&body.workflow) else {
@@ -340,15 +334,9 @@ pub async fn fleet_signal(
     };
     let mut body = body;
     body.actor = actor;
-    let client = match connect().await {
+    let client = match connect_temporal().await {
         Ok(c) => c,
-        Err(e) => {
-            return (
-                axum::http::StatusCode::BAD_GATEWAY,
-                Json(json!({ "error": format!("temporal connect: {e}") })),
-            )
-                .into_response();
-        }
+        Err(resp) => return *resp,
     };
 
     let signal = body.signal.to_ascii_lowercase();
@@ -436,14 +424,9 @@ pub async fn fleet_status(
     if let Err(msg) = ensure_workflow_in_fleet(&workflow_id, &fleet_id) {
         return crate::http::json_error(axum::http::StatusCode::FORBIDDEN, msg);
     }
-    let client = match connect().await {
+    let client = match connect_temporal().await {
         Ok(c) => c,
-        Err(e) => {
-            return crate::http::json_error(
-                axum::http::StatusCode::BAD_GATEWAY,
-                format!("temporal connect: {e}"),
-            );
-        }
+        Err(resp) => return *resp,
     };
 
     let kind = WorkflowKind::from_workflow_id(&workflow_id, None)
@@ -480,6 +463,15 @@ pub async fn fleet_status(
         .into_response(),
         Err(e) => crate::http::json_error(axum::http::StatusCode::BAD_GATEWAY, format!("{e}")),
     }
+}
+
+async fn connect_temporal() -> Result<temporalio_client::Client, Box<axum::response::Response>> {
+    connect().await.map_err(|e| {
+        Box::new(crate::http::json_error(
+            axum::http::StatusCode::BAD_GATEWAY,
+            format!("temporal connect: {e}"),
+        ))
+    })
 }
 
 async fn require_fleet_op(

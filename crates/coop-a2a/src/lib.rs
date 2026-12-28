@@ -5,7 +5,6 @@
 
 pub mod adapters;
 pub mod agent_backend;
-pub mod auth_audit;
 pub mod card;
 pub mod client;
 pub mod connect;
