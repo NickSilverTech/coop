@@ -1,7 +1,7 @@
 //! AgentsHttp adapter — skill→Lindle `/agents/...` route map (path templates ok).
 
+use super::http_base::HttpBackendBase;
 use crate::agent_backend::AgentBackend;
-use crate::http_base::HttpBackendBase;
 use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Task,
 };

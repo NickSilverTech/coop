@@ -1,7 +1,7 @@
 //! A2A peer adapter — forwards JSON-RPC to another agent.
 
+use super::client::A2aClient;
 use crate::agent_backend::AgentBackend;
-use crate::client::A2aClient;
 use crate::models::{JsonRpcRequest, JsonRpcResponse};
 use crate::observability::{observe_child, SpanAttrs};
 use anyhow::{bail, Context, Result};

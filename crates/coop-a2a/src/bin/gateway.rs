@@ -14,10 +14,11 @@ use coop_a2a::http::{
     get_fleet, get_principal, health, list_fleets, mint_api_credential, patch_fleet,
     patch_principal, put_fleet_member, ready, revoke_api_credential, whoami, AppState,
 };
+use coop_a2a::http::{fleet_signal, fleet_start, fleet_status};
 use coop_a2a::hub::HubService;
 use coop_a2a::observability::{observe_root_if, SpanAttrs};
-use coop_a2a::temporal_fleet::{self, TemporalConfig};
 use coop_store::bootstrap;
+use coop_temporal::TemporalConfig;
 use serde_json::json;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -154,15 +155,9 @@ async fn main() -> Result<()> {
             "/fleets/{id}/members/{agent}",
             put(put_fleet_member).delete(delete_fleet_member),
         )
-        .route("/fleets/{id}/runs", post(temporal_fleet::fleet_start))
-        .route(
-            "/fleets/{id}/runs/{workflow_id}/signal",
-            post(temporal_fleet::fleet_signal),
-        )
-        .route(
-            "/fleets/{id}/runs/{workflow_id}",
-            get(temporal_fleet::fleet_status),
-        )
+        .route("/fleets/{id}/runs", post(fleet_start))
+        .route("/fleets/{id}/runs/{workflow_id}/signal", post(fleet_signal))
+        .route("/fleets/{id}/runs/{workflow_id}", get(fleet_status))
         .route("/agents/connect", post(connect_agent))
         .route("/a2a", post(a2a_rpc))
         .with_state(state)

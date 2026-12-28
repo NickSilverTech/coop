@@ -1,11 +1,11 @@
 //! Liveness (`/health`) and readiness (`/ready`) — Redis, Temporal, outside agents, BCs.
 
 use super::AppState;
-use crate::temporal_fleet::TemporalConfig;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
+use coop_temporal::TemporalConfig;
 use serde_json::{json, Value};
 use std::time::Duration;
 

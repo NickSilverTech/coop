@@ -1,7 +1,7 @@
 //! MCP Streamable HTTP adapter — skill name → `tools/call`.
 
+use super::http_base::HttpBackendBase;
 use crate::agent_backend::AgentBackend;
-use crate::http_base::HttpBackendBase;
 use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Task,
 };

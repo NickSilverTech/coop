@@ -4,6 +4,7 @@ mod health;
 pub mod identity;
 mod registry;
 mod routing;
+mod runs;
 
 pub use health::{health, ready};
 pub use identity::{
@@ -15,16 +16,17 @@ pub use registry::{
     patch_fleet, put_fleet_member, CreateFleetBody, PatchFleetBody, UpsertMemberBody,
 };
 pub use routing::a2a_rpc;
+pub use runs::{fleet_signal, fleet_start, fleet_status};
 
 use crate::card::McpBinding;
 use crate::hub::HubService;
 use crate::models::{audit_decision, auth_failure};
-use crate::temporal_fleet::TemporalConfig;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use coop_domain::{AuthenticationEvidence, AuthorizationDecision, Fleet, Principal, Scope};
 use coop_identity::IdentityAuth;
 use coop_store::CoopStore;
+use coop_temporal::TemporalConfig;
 use std::sync::{Arc, RwLock};
 
 #[derive(Clone)]

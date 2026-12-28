@@ -13,8 +13,6 @@ use coop_temporal::{
 };
 use serde_json::{json, Value};
 
-pub use coop_temporal::TemporalConfig;
-
 pub async fn fleet_start(
     State(s): State<AppState>,
     headers: HeaderMap,

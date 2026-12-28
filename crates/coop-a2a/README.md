@@ -10,7 +10,8 @@ Coop A2A auth hub and HTTP gateway — routes `message/send` across registered a
 │  • http/mod.rs       AppState, json_error, require_store, scope gate │
 │  • http/routing.rs   POST /a2a (JSON-RPC message/send)               │
 │  • http/identity.rs  /whoami, /identity/principals*                  │
-│  • http/registry/    /.well-known/agent.json, /fleets*, /agents/connect
+│  • http/registry/    /.well-known/agent.json, /fleets*, /agents/connect│
+│  • http/runs.rs      /fleets/{id}/runs* (Temporal HTTP facade)       │
 │  • http/health.rs    /health, /ready                                 │
 └───────────────────────────────────┬──────────────────────────────────┘
                                     │
@@ -18,10 +19,9 @@ Coop A2A auth hub and HTTP gateway — routes `message/send` across registered a
 ┌──────────────────────────────────────────────────────────────────────┐
 │ Application / Use Cases                                              │
 │  • hub/mod.rs        HubService (AuthN -> AuthZ -> dispatch/fallback)│
-│  • hub/membership.rs Fleet membership & tenant-alignment policy      │
+│  • hub/membership.rs Fleet policy adapter (delegates to coop-domain) │
 │  • hub/results.rs    Result persistence (coop:result:*) & coop_trust │
 │  • connect.rs        Runtime upstream registration (prepare/commit)  │
-│  • temporal_fleet.rs Temporal fleet workflow start/signal/status     │
 └───────────────────────────────────┬──────────────────────────────────┘
                                     │
                                     ▼
@@ -29,19 +29,18 @@ Coop A2A auth hub and HTTP gateway — routes `message/send` across registered a
 │ Domain Ports & Contracts                                             │
 │  • agent_backend.rs  AgentBackend trait, AgentRegistry, build_backend│
 │  • card.rs           AgentCard, McpBinding, build_card               │
-│  • models.rs         JsonRpcRequest/Response, A2A DTOs, auth_failure │
+│  • models.rs         JsonRpcRequest/Response, A2A DTOs, audit_decision│
 └───────────────────────────────────┬──────────────────────────────────┘
                                     │
                                     ▼
 ┌──────────────────────────────────────────────────────────────────────┐
-│ Infrastructure Adapters                                              │
-│  • adapters/lindle/  AgentsHttpClient                                │
-│  • adapters/mas/     MasHttpClient                                   │
-│  • adapters/mcp/     McpClient (JSON-RPC + tools/list discovery)     │
-│  • adapters/peer.rs  A2aPeerClient                                   │
-│  • http_base.rs      Shared HTTP transport                           │
-│  • client.rs         A2A outbound JSON-RPC client                    │
-│  • observability/    Langfuse tracing spans & secret redaction       │
+│ Infrastructure Adapters & Observability                              │
+│  • adapters/lindle.rs  AgentsHttpClient                              │
+│  • adapters/mas.rs     MasHttpClient                                 │
+│  • adapters/mcp.rs     McpClient (JSON-RPC + tools/list discovery)   │
+│  • adapters/peer.rs    A2aPeerClient                                 │
+│  • adapters/http_base.rs / client.rs  Shared HTTP & A2A transport    │
+│  • observability.rs    Langfuse OTEL tracing & secret redaction      │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
