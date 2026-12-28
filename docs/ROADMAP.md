@@ -65,7 +65,7 @@ Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [SECURITY_AND_DATA]
 
 ### Result store
 **Done:** Option A adopted (`coop:result:*` / `coop:run:*` in `coop-store`, hub + gateway write hooks, optional `COOP_RESULT_TTL_SECS`).
-- [ ] Read HTTP endpoints + AuthZ (`GET /results/{task_id}`, `GET /runs/{workflow_id}`)
+- [x] Read HTTP endpoints + AuthZ (`GET /results/{task_id}` needs `task:read`; `GET /runs/{workflow_id}` needs `fleet_run:read`). See [SECURITY_AND_DATA.md](./SECURITY_AND_DATA.md).
 - [ ] Optional spike: [Redis Iris](https://redis.io/iris/) Agent Memory / Lens vs custom keys ([SECURITY_AND_DATA.md §4](./SECURITY_AND_DATA.md))
 
 ### Exa.ai MCP (`https://mcp.exa.ai/mcp`)

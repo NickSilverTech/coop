@@ -10,8 +10,8 @@ use axum::Router;
 use clap::Parser;
 use coop_a2a::http::{
     a2a_rpc, agent_card, connect_agent, create_fleet, create_principal, delete_fleet_member,
-    get_fleet, get_principal, health, list_fleets, mint_api_credential, patch_fleet,
-    patch_principal, put_fleet_member, ready, revoke_api_credential, whoami, AppState,
+    get_fleet, get_principal, get_result, get_run, health, list_fleets, mint_api_credential,
+    patch_fleet, patch_principal, put_fleet_member, ready, revoke_api_credential, whoami, AppState,
 };
 use coop_a2a::hub::HubService;
 use coop_a2a::observability::{observe_root_if, SpanAttrs};
@@ -165,6 +165,8 @@ async fn main() -> Result<()> {
         )
         .route("/agents/connect", post(connect_agent))
         .route("/a2a", post(a2a_rpc))
+        .route("/results/{task_id}", get(get_result))
+        .route("/runs/{workflow_id}", get(get_run))
         .with_state(state)
         .layer(middleware::from_fn(trace_authorization_denials));
 

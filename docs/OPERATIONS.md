@@ -74,6 +74,13 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
   -d '{"kind":"mcp","id":"exa","base_url":"'"${EXA_MCP_URL:-https://mcp.exa.ai/mcp}"'","auth_secret":"'"${EXA_API_KEY:-}"'","auth_style":"bearer","fleet_id":"procurement","skills":["web_search_exa","web_fetch_exa"]}'
 ```
 
+Read a stored result or run (Redis required):
+
+```bash
+curl -sS "$COOP_URL/results/$TASK_ID" -H "Authorization: Bearer $COOP_API_KEY"
+curl -sS "$COOP_URL/runs/$WORKFLOW_ID" -H "Authorization: Bearer $COOP_API_KEY"
+```
+
 ### Identity admin examples (Redis required, Admin + High assurance)
 
 ```bash
