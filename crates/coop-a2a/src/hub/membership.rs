@@ -5,27 +5,27 @@ use crate::models::{audit_decision, JsonRpcRequest};
 use axum::http::StatusCode;
 use coop_domain::{AssuranceLevel, AuthorizationDecision, Fleet, Principal};
 
-pub(super) fn check_fleet_member_locked(
+pub(super) fn authorize_fleet_member(
     fleets: &[Fleet],
     principal: &Principal,
     fleet_id: &str,
     assurance: AssuranceLevel,
 ) -> Result<AuthorizationDecision, HubError> {
     Fleet::authorize_member(fleets, principal, fleet_id, assurance, dev_open_fleets())
-        .map_err(|d| deny_to_hub_err(*d))
+        .map_err(|d| audit_and_map_denial(*d))
 }
 
-pub(super) fn ensure_fleet_membership_locked(
+pub(super) fn authorize_fleet_target(
     fleets: &[Fleet],
     principal: &Principal,
     target_id: &str,
     assurance: AssuranceLevel,
 ) -> Result<AuthorizationDecision, HubError> {
     Fleet::authorize_target(fleets, principal, target_id, assurance, dev_open_fleets())
-        .map_err(|d| deny_to_hub_err(*d))
+        .map_err(|d| audit_and_map_denial(*d))
 }
 
-fn deny_to_hub_err(d: AuthorizationDecision) -> HubError {
+fn audit_and_map_denial(d: AuthorizationDecision) -> HubError {
     audit_decision("fleet.membership", &d);
     let reason = d.reason.map(|r| r.as_str()).unwrap_or("denied");
     HubError::Auth {

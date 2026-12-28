@@ -289,7 +289,7 @@ fn build_span(
     span
 }
 
-async fn run_span<F, Fut, T, P>(
+async fn trace_span<F, Fut, T, P>(
     client: Arc<Langfuse>,
     name: &str,
     trace_id: String,
@@ -354,7 +354,9 @@ where
     P: FnOnce(&T) -> bool,
 {
     match Langfuse::global() {
-        Some(client) => run_span(client, name, new_trace_id(), None, attrs, f, should_export).await,
+        Some(client) => {
+            trace_span(client, name, new_trace_id(), None, attrs, f, should_export).await
+        }
         None => f(SpanSink(None)).await,
     }
 }
@@ -371,7 +373,7 @@ where
     let Ok(parent) = SPAN_CTX.try_with(|c| c.clone()) else {
         return f(SpanSink(None)).await;
     };
-    run_span(
+    trace_span(
         client,
         name,
         parent.trace_id,

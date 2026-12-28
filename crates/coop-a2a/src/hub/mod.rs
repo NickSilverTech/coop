@@ -314,7 +314,7 @@ impl HubService {
             .fleets
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        membership::check_fleet_member_locked(&fleets, principal, fleet_id, assurance)
+        membership::authorize_fleet_member(&fleets, principal, fleet_id, assurance)
     }
 
     fn ensure_fleet_membership(
@@ -327,7 +327,7 @@ impl HubService {
             .fleets
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        membership::ensure_fleet_membership_locked(&fleets, principal, target_id, assurance)
+        membership::authorize_fleet_target(&fleets, principal, target_id, assurance)
     }
 
     fn resolve_agent(

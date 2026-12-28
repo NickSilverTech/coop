@@ -20,7 +20,8 @@ pub async fn fleet_start(
     Json(body): Json<FleetStartBody>,
 ) -> impl IntoResponse {
     let (principal, decision) =
-        match require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunStart).await {
+        match authorize_fleet_run(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunStart).await
+        {
             Ok(v) => v,
             Err(resp) => return *resp,
         };
@@ -58,11 +59,17 @@ pub async fn fleet_signal(
     Path((fleet_id, workflow_id)): Path<(String, String)>,
     Json(mut body): Json<FleetSignalBody>,
 ) -> impl IntoResponse {
-    let (principal, _decision) =
-        match require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunSignal).await {
-            Ok(v) => v,
-            Err(resp) => return *resp,
-        };
+    let (principal, _decision) = match authorize_fleet_run(
+        &s,
+        &headers,
+        &fleet_id,
+        coop_domain::Scope::FleetRunSignal,
+    )
+    .await
+    {
+        Ok(v) => v,
+        Err(resp) => return *resp,
+    };
     if let Err(resp) = ensure_workflow_in_fleet(&workflow_id, &fleet_id) {
         return resp;
     }
@@ -82,7 +89,7 @@ pub async fn fleet_status(
     Path((fleet_id, workflow_id)): Path<(String, String)>,
 ) -> impl IntoResponse {
     if let Err(resp) =
-        require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunRead).await
+        authorize_fleet_run(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunRead).await
     {
         return *resp;
     }
@@ -95,7 +102,7 @@ pub async fn fleet_status(
     }
 }
 
-async fn require_fleet_op(
+async fn authorize_fleet_run(
     s: &AppState,
     headers: &HeaderMap,
     fleet_id: &str,

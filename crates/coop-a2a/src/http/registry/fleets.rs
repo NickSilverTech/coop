@@ -112,13 +112,13 @@ pub async fn create_fleet(
         return json_error(StatusCode::BAD_REQUEST, msg);
     }
     if let Some(expected) = parse_if_match(&headers).filter(|&v| v != 0) {
-        return json_payload(
+        return json_response(
             StatusCode::PRECONDITION_FAILED,
             serde_json::json!({ "error": "if_match_must_be_0_on_create", "if_match": expected }),
         );
     }
     if load_fleet(&s, &id).await.ok().flatten().is_some() {
-        return json_payload(
+        return json_response(
             StatusCode::CONFLICT,
             serde_json::json!({ "error": "fleet_exists", "id": id }),
         );
@@ -169,7 +169,7 @@ pub async fn patch_fleet(
     Json(body): Json<PatchFleetBody>,
 ) -> impl IntoResponse {
     let (principal, mut fleet) =
-        match begin_fleet_mutation(&s, &headers, Scope::FleetManage, "fleet.patch", &id).await {
+        match load_mutable_fleet(&s, &headers, Scope::FleetManage, "fleet.patch", &id).await {
             Ok(v) => v,
             Err(resp) => return resp,
         };
@@ -189,7 +189,7 @@ pub async fn patch_fleet(
             "suspended" => FleetStatus::Suspended,
             "archived" => FleetStatus::Archived,
             other => {
-                return json_payload(
+                return json_response(
                     StatusCode::BAD_REQUEST,
                     serde_json::json!({ "error": "invalid_status", "status": other }),
                 );
@@ -221,7 +221,7 @@ pub async fn put_fleet_member(
     Path((id, agent)): Path<(String, String)>,
     body: Option<Json<UpsertMemberBody>>,
 ) -> impl IntoResponse {
-    let (principal, mut fleet) = match begin_fleet_mutation(
+    let (principal, mut fleet) = match load_mutable_fleet(
         &s,
         &headers,
         Scope::FleetMemberManage,
@@ -270,7 +270,7 @@ pub async fn delete_fleet_member(
     headers: HeaderMap,
     Path((id, agent)): Path<(String, String)>,
 ) -> impl IntoResponse {
-    let (principal, mut fleet) = match begin_fleet_mutation(
+    let (principal, mut fleet) = match load_mutable_fleet(
         &s,
         &headers,
         Scope::FleetMemberManage,
@@ -307,11 +307,11 @@ fn parse_if_match(headers: &HeaderMap) -> Option<u64> {
         .and_then(|s| s.parse().ok())
 }
 
-fn json_payload(status: StatusCode, body: serde_json::Value) -> axum::response::Response {
+fn json_response(status: StatusCode, body: serde_json::Value) -> axum::response::Response {
     (status, Json(body)).into_response()
 }
 
-async fn begin_fleet_mutation(
+async fn load_mutable_fleet(
     s: &AppState,
     headers: &HeaderMap,
     scope: Scope,
@@ -320,7 +320,7 @@ async fn begin_fleet_mutation(
 ) -> Result<(Principal, Fleet), axum::response::Response> {
     let (principal, _ev, _decision) = require_scope(s, headers, scope, audit_event).await?;
     if !principal.has_fleet_scope(id) {
-        return Err(json_payload(
+        return Err(json_response(
             StatusCode::FORBIDDEN,
             serde_json::json!({ "error": "fleet_scope_denied", "fleet_id": id }),
         ));
@@ -329,13 +329,13 @@ async fn begin_fleet_mutation(
         .await?
         .ok_or_else(|| json_error(StatusCode::NOT_FOUND, "fleet_not_found"))?;
     let Some(expected) = parse_if_match(headers) else {
-        return Err(json_payload(
+        return Err(json_response(
             StatusCode::PRECONDITION_REQUIRED,
             serde_json::json!({ "error": "if_match_required", "revision": fleet.revision }),
         ));
     };
     if expected != fleet.revision {
-        return Err(json_payload(
+        return Err(json_response(
             StatusCode::PRECONDITION_FAILED,
             serde_json::json!({
                 "error": "revision_mismatch",
@@ -356,7 +356,7 @@ async fn load_fleets(s: &AppState) -> Result<Vec<Fleet>, axum::response::Respons
             )
         })
     } else {
-        Ok(s.read_fleets())
+        Ok(s.clone_fleets())
     }
 }
 
@@ -382,7 +382,7 @@ async fn persist_fleet(s: &AppState, fleet: &Fleet) -> Result<(), axum::response
             ));
         }
     }
-    let fleets_arc = s.fleets_handle();
+    let fleets_arc = s.fleets_lock();
     let mut fleets = fleets_arc
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

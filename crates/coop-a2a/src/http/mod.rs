@@ -49,11 +49,11 @@ impl AppState {
         f(&guard)
     }
 
-    pub fn read_fleets(&self) -> Vec<Fleet> {
+    pub fn clone_fleets(&self) -> Vec<Fleet> {
         self.with_fleets(<[Fleet]>::to_vec)
     }
 
-    pub fn fleets_handle(&self) -> Arc<RwLock<Vec<Fleet>>> {
+    pub fn fleets_lock(&self) -> Arc<RwLock<Vec<Fleet>>> {
         self.hub.fleets()
     }
 }

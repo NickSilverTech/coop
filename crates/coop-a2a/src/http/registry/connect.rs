@@ -42,7 +42,7 @@ pub async fn connect_agent(
 
     let _guard = s.connect_lock.lock().await;
     if let Some(store) = &s.store {
-        if let Err(e) = persist_connected(store, &prepared).await {
+        if let Err(e) = persist_connected_agent(store, &prepared).await {
             tracing::error!(error = %e, "failed to persist connected agent");
             return json_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -51,7 +51,7 @@ pub async fn connect_agent(
         }
     }
     let c = {
-        let fleets_arc = s.fleets_handle();
+        let fleets_arc = s.fleets_lock();
         let mut fleets = fleets_arc
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -83,7 +83,7 @@ pub async fn connect_agent(
     .into_response()
 }
 
-async fn persist_connected(
+async fn persist_connected_agent(
     store: &coop_store::CoopStore,
     prepared: &connect::Prepared,
 ) -> anyhow::Result<()> {
