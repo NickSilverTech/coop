@@ -35,73 +35,75 @@ pub async fn connect_agent(
         }
     }
 
-    match connect::prepare(body).await {
-        Ok(prepared) => {
-            let _guard = s.connect_lock.lock().await;
-            if let Some(store) = &s.store {
-                let result = async {
-                    store.put_agent(prepared.backend.config(), true).await?;
-                    store
-                        .put_mcp_scope(
-                            prepared.backend.id(),
-                            prepared.fleet_id.as_deref(),
-                            prepared.for_agent.as_deref(),
-                        )
-                        .await?;
-                    if let Some(fleet_id) = &prepared.fleet_id {
-                        let mut fleets = store.list_fleets().await?;
-                        Fleet::ensure_system_in(&mut fleets, fleet_id, prepared.backend.id());
-                        if let Some(fleet) = fleets.iter().find(|f| &f.id == fleet_id) {
-                            store.put_fleet(fleet).await?;
-                        }
-                    }
-                    anyhow::Ok(())
-                }
-                .await;
-                if let Err(e) = result {
-                    tracing::error!(error = %e, "failed to persist connected agent");
-                    return (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(serde_json::json!({ "error": "failed to persist connected agent" })),
-                    )
-                        .into_response();
-                }
-            }
-            let c = {
-                let mut fleets = s.fleets.write().expect("fleets");
-                let mut mcp = s.mcp.write().expect("mcp");
-                connect::commit(prepared, s.hub.agents(), &mut fleets, &mut mcp)
-            };
-            tracing::info!(
-                by = %principal.agent_id,
-                trust = %trust.as_str(),
-                proof = %proof.as_str(),
-                id = %c.id,
-                "POST /agents/connect"
-            );
-            Json(serde_json::json!({
-                "ok": true,
-                "id": c.id,
-                "agents": s.hub.agents().ids(),
-                "mcp": c.mcp,
-                "coop_trust": {
-                    "band": trust.as_str(),
-                    "assurance": trust.as_str(),
-                    "proof": proof.as_str(),
-                    "agent_id": principal.agent_id,
-                },
-            }))
-            .into_response()
-        }
+    let prepared = match connect::prepare(body).await {
+        Ok(p) => p,
         Err(msg) => {
             let status = if msg.starts_with("upstream") {
                 StatusCode::BAD_GATEWAY
             } else {
                 StatusCode::BAD_REQUEST
             };
-            json_error(status, msg)
+            return json_error(status, msg);
+        }
+    };
+
+    let _guard = s.connect_lock.lock().await;
+    if let Some(store) = &s.store {
+        if let Err(e) = persist_connected(store, &prepared).await {
+            tracing::error!(error = %e, "failed to persist connected agent");
+            return json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "failed to persist connected agent",
+            );
         }
     }
+    let c = {
+        let mut fleets = s.fleets.write().expect("fleets");
+        let mut mcp = s.mcp.write().expect("mcp");
+        connect::commit(prepared, s.hub.agents(), &mut fleets, &mut mcp)
+    };
+    tracing::info!(
+        by = %principal.agent_id,
+        trust = %trust.as_str(),
+        proof = %proof.as_str(),
+        id = %c.id,
+        "POST /agents/connect"
+    );
+    Json(serde_json::json!({
+        "ok": true,
+        "id": c.id,
+        "agents": s.hub.agents().ids(),
+        "mcp": c.mcp,
+        "coop_trust": {
+            "band": trust.as_str(),
+            "assurance": trust.as_str(),
+            "proof": proof.as_str(),
+            "agent_id": principal.agent_id,
+        },
+    }))
+    .into_response()
+}
+
+async fn persist_connected(
+    store: &coop_store::CoopStore,
+    prepared: &connect::Prepared,
+) -> anyhow::Result<()> {
+    store.put_agent(prepared.backend.config(), true).await?;
+    store
+        .put_mcp_scope(
+            prepared.backend.id(),
+            prepared.fleet_id.as_deref(),
+            prepared.for_agent.as_deref(),
+        )
+        .await?;
+    if let Some(fleet_id) = &prepared.fleet_id {
+        let mut fleets = store.list_fleets().await?;
+        Fleet::ensure_system_in(&mut fleets, fleet_id, prepared.backend.id());
+        if let Some(fleet) = fleets.iter().find(|f| &f.id == fleet_id) {
+            store.put_fleet(fleet).await?;
+        }
+    }
+    Ok(())
 }
 
 async fn authorize_connect_fleet(

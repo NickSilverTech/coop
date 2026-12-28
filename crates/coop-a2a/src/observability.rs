@@ -1,16 +1,10 @@
 //! Langfuse observability via OTLP/HTTP JSON (Langfuse v4).
 //!
-//! Env (optional — off when secret missing):
-//! - `LANGFUSE_SECRET_KEY` — `sk-lf-…` (Bearer)
-//! - `LANGFUSE_PROJECT_ID` or `LANGFUSE_PUBLIC_KEY` — project id header
-//! - `LANGFUSE_BASE_URL` — default `https://cloud.langfuse.com`
-//!
-//! Endpoint: `{BASE}/api/public/otel/v1/traces`
-//! Headers: `Authorization: Bearer …`, `langfuse-project-id`, `x-langfuse-ingestion-version: 4`
-//!
-//! No secrets in attributes. Soft-fail on network errors.
+//! Optional — off when `LANGFUSE_SECRET_KEY` or `LANGFUSE_PROJECT_ID`/`LANGFUSE_PUBLIC_KEY`
+//! is unset. Soft-fails on network errors and redacts secret keys from payloads.
 
 use serde_json::{json, Value};
+use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -21,9 +15,7 @@ tokio::task_local! {
 
 #[derive(Clone)]
 struct SpanCtx {
-    /// 32-char hex
     trace_id: String,
-    /// 16-char hex
     span_id: String,
 }
 
@@ -69,7 +61,7 @@ impl SpanSink {
 }
 
 #[derive(Clone)]
-pub struct Langfuse {
+struct Langfuse {
     http: reqwest::Client,
     secret_key: String,
     project_id: String,
@@ -78,27 +70,26 @@ pub struct Langfuse {
 
 static CLIENT: OnceLock<Option<Arc<Langfuse>>> = OnceLock::new();
 
+fn env_nonempty(key: &str) -> Option<String> {
+    std::env::var(key)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 impl Langfuse {
-    pub fn global() -> Option<Arc<Self>> {
+    fn global() -> Option<Arc<Self>> {
         CLIENT
             .get_or_init(|| Self::from_env().map(Arc::new))
             .clone()
     }
 
     fn from_env() -> Option<Self> {
-        let secret_key = std::env::var("LANGFUSE_SECRET_KEY")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())?;
-        let project_id = std::env::var("LANGFUSE_PROJECT_ID")
-            .ok()
-            .or_else(|| std::env::var("LANGFUSE_PUBLIC_KEY").ok())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())?;
-        let base_url = std::env::var("LANGFUSE_BASE_URL")
-            .ok()
-            .map(|s| s.trim().trim_end_matches('/').to_string())
-            .filter(|s| !s.is_empty())
+        let secret_key = env_nonempty("LANGFUSE_SECRET_KEY")?;
+        let project_id =
+            env_nonempty("LANGFUSE_PROJECT_ID").or_else(|| env_nonempty("LANGFUSE_PUBLIC_KEY"))?;
+        let base_url = env_nonempty("LANGFUSE_BASE_URL")
+            .map(|s| s.trim_end_matches('/').to_string())
             .unwrap_or_else(|| "https://cloud.langfuse.com".into());
         tracing::info!(%base_url, "Langfuse OTEL observability enabled");
         Some(Self {
@@ -164,10 +155,6 @@ fn otel_str(key: &str, value: &str) -> Value {
     json!({ "key": key, "value": { "stringValue": value } })
 }
 
-fn otel_json(key: &str, value: &Value) -> Value {
-    json!({ "key": key, "value": { "stringValue": value.to_string() } })
-}
-
 fn now_nanos() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -183,11 +170,9 @@ fn new_span_id() -> String {
     format!("{:016x}", Uuid::new_v4().as_u128() as u64)
 }
 
-/// Keep nearly-full tool/hop payloads; only strip secrets and extreme size.
-const MAX_ARRAY: usize = 500;
-const MAX_STRING: usize = 100_000;
-
 fn redact_value(v: &Value) -> Value {
+    const MAX_ARRAY: usize = 500;
+    const MAX_STRING: usize = 100_000;
     const DENY: &[&str] = &[
         "authorization",
         "auth_secret",
@@ -199,17 +184,18 @@ fn redact_value(v: &Value) -> Value {
         "bearer",
     ];
     match v {
-        Value::Object(map) => {
-            let mut out = serde_json::Map::new();
-            for (k, val) in map {
-                if DENY.iter().any(|d| k.eq_ignore_ascii_case(d)) {
-                    out.insert(k.clone(), Value::String("[redacted]".into()));
-                } else {
-                    out.insert(k.clone(), redact_value(val));
-                }
-            }
-            Value::Object(out)
-        }
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, val)| {
+                    let next = if DENY.iter().any(|d| k.eq_ignore_ascii_case(d)) {
+                        Value::String("[redacted]".into())
+                    } else {
+                        redact_value(val)
+                    };
+                    (k.clone(), next)
+                })
+                .collect(),
+        ),
         Value::Array(arr) => {
             let mut items: Vec<Value> = arr.iter().take(MAX_ARRAY).map(redact_value).collect();
             if arr.len() > MAX_ARRAY {
@@ -226,10 +212,6 @@ fn redact_value(v: &Value) -> Value {
     }
 }
 
-fn take_attrs(sink: &SpanSink) -> SpanAttrs {
-    sink.0.lock().map(|g| g.clone()).unwrap_or_default()
-}
-
 fn build_span(
     name: &str,
     trace_id: &str,
@@ -239,9 +221,10 @@ fn build_span(
     end_ns: u64,
     attrs: &SpanAttrs,
 ) -> Value {
-    let mut attributes = Vec::new();
-    attributes.push(otel_str("langfuse.observation.type", "span"));
-    attributes.push(otel_str("langfuse.trace.name", name));
+    let mut attributes = vec![
+        otel_str("langfuse.observation.type", "span"),
+        otel_str("langfuse.trace.name", name),
+    ];
     if let Some(uid) = &attrs.user_id {
         attributes.push(otel_str("langfuse.user.id", uid));
         attributes.push(otel_str("user.id", uid));
@@ -255,27 +238,32 @@ fn build_span(
     }
     if let Some(obj) = attrs.metadata.as_object() {
         for (k, v) in obj {
-            let s = match v {
-                Value::String(s) => s.clone(),
-                other => other.to_string(),
-            };
+            let s = v
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| v.to_string());
             attributes.push(otel_str(&format!("langfuse.trace.metadata.{k}"), &s));
             attributes.push(otel_str(k, &s));
         }
     }
     if let Some(input) = attrs.input.as_ref().map(redact_value) {
-        attributes.push(otel_json("langfuse.observation.input", &input));
-        attributes.push(otel_json("input", &input));
+        let s = input.to_string();
+        attributes.push(otel_str("langfuse.observation.input", &s));
+        attributes.push(otel_str("input", &s));
     }
     if let Some(output) = attrs.output.as_ref().map(redact_value) {
-        attributes.push(otel_json("langfuse.observation.output", &output));
-        attributes.push(otel_json("output", &output));
+        let s = output.to_string();
+        attributes.push(otel_str("langfuse.observation.output", &s));
+        attributes.push(otel_str("output", &s));
     }
     if let Some(msg) = &attrs.status_message {
         attributes.push(otel_str("langfuse.observation.status_message", msg));
     }
 
-    let error = attrs.level == Some("ERROR");
+    let mut status = json!({ "code": if attrs.level == Some("ERROR") { 2 } else { 1 } });
+    if let Some(msg) = &attrs.status_message {
+        status["message"] = json!(msg);
+    }
     let mut span = json!({
         "traceId": trace_id,
         "spanId": span_id,
@@ -284,29 +272,58 @@ fn build_span(
         "startTimeUnixNano": start_ns.to_string(),
         "endTimeUnixNano": end_ns.to_string(),
         "attributes": attributes,
-        "status": {
-            "code": if error { 2 } else { 1 },
-            "message": attrs.status_message,
-        }
+        "status": status,
     });
     if let Some(parent) = parent_span_id {
-        span.as_object_mut()
-            .unwrap()
-            .insert("parentSpanId".into(), json!(parent));
-    }
-    if let Some(st) = span.get_mut("status").and_then(|s| s.as_object_mut()) {
-        if st.get("message").map(|m| m.is_null()).unwrap_or(true) {
-            st.remove("message");
-        }
+        span["parentSpanId"] = json!(parent);
     }
     span
+}
+
+async fn run_span<F, Fut, T, P>(
+    client: Arc<Langfuse>,
+    name: &str,
+    trace_id: String,
+    parent_span_id: Option<String>,
+    attrs: SpanAttrs,
+    f: F,
+    should_export: P,
+) -> T
+where
+    F: FnOnce(SpanSink) -> Fut,
+    Fut: Future<Output = T>,
+    P: FnOnce(&T) -> bool,
+{
+    let span_id = new_span_id();
+    let start_ns = now_nanos();
+    let sink = SpanSink(Arc::new(Mutex::new(attrs)));
+    let ctx = SpanCtx {
+        trace_id: trace_id.clone(),
+        span_id: span_id.clone(),
+    };
+    let result = SPAN_CTX.scope(ctx, f(sink.clone())).await;
+    let end_ns = now_nanos();
+    if should_export(&result) {
+        let attrs = sink.0.lock().map(|g| g.clone()).unwrap_or_default();
+        let span = build_span(
+            name,
+            &trace_id,
+            &span_id,
+            parent_span_id.as_deref(),
+            start_ns,
+            end_ns,
+            &attrs,
+        );
+        client.export_fire_and_forget(vec![span]);
+    }
+    result
 }
 
 /// Run `f` as the root trace + span (e.g. `a2a.message_send`).
 pub async fn observe_root<F, Fut, T>(name: &str, attrs: SpanAttrs, f: F) -> T
 where
     F: FnOnce(SpanSink) -> Fut,
-    Fut: std::future::Future<Output = T>,
+    Fut: Future<Output = T>,
 {
     observe_root_if(name, attrs, f, |_| true).await
 }
@@ -320,35 +337,20 @@ pub async fn observe_root_if<F, Fut, T, P>(
 ) -> T
 where
     F: FnOnce(SpanSink) -> Fut,
-    Fut: std::future::Future<Output = T>,
+    Fut: Future<Output = T>,
     P: FnOnce(&T) -> bool,
 {
-    let Some(client) = Langfuse::global() else {
-        return f(SpanSink(Arc::new(Mutex::new(attrs)))).await;
-    };
-    let trace_id = new_trace_id();
-    let span_id = new_span_id();
-    let start_ns = now_nanos();
-    let sink = SpanSink(Arc::new(Mutex::new(attrs)));
-    let ctx = SpanCtx {
-        trace_id: trace_id.clone(),
-        span_id: span_id.clone(),
-    };
-    let result = SPAN_CTX.scope(ctx, f(sink.clone())).await;
-    let end_ns = now_nanos();
-    if should_export(&result) {
-        let attrs = take_attrs(&sink);
-        let span = build_span(name, &trace_id, &span_id, None, start_ns, end_ns, &attrs);
-        client.export_fire_and_forget(vec![span]);
+    match Langfuse::global() {
+        Some(client) => run_span(client, name, new_trace_id(), None, attrs, f, should_export).await,
+        None => f(SpanSink(Arc::new(Mutex::new(attrs)))).await,
     }
-    result
 }
 
 /// Nested span under the current root (no-op when Langfuse off or no parent).
 pub async fn observe_child<F, Fut, T>(name: &str, attrs: SpanAttrs, f: F) -> T
 where
     F: FnOnce(SpanSink) -> Fut,
-    Fut: std::future::Future<Output = T>,
+    Fut: Future<Output = T>,
 {
     let Some(client) = Langfuse::global() else {
         return f(SpanSink(Arc::new(Mutex::new(attrs)))).await;
@@ -356,27 +358,16 @@ where
     let Ok(parent) = SPAN_CTX.try_with(|c| c.clone()) else {
         return f(SpanSink(Arc::new(Mutex::new(attrs)))).await;
     };
-    let span_id = new_span_id();
-    let start_ns = now_nanos();
-    let sink = SpanSink(Arc::new(Mutex::new(attrs)));
-    let child = SpanCtx {
-        trace_id: parent.trace_id.clone(),
-        span_id: span_id.clone(),
-    };
-    let result = SPAN_CTX.scope(child, f(sink.clone())).await;
-    let end_ns = now_nanos();
-    let attrs = take_attrs(&sink);
-    let span = build_span(
+    run_span(
+        client,
         name,
-        &parent.trace_id,
-        &span_id,
-        Some(&parent.span_id),
-        start_ns,
-        end_ns,
-        &attrs,
-    );
-    client.export_fire_and_forget(vec![span]);
-    result
+        parent.trace_id,
+        Some(parent.span_id),
+        attrs,
+        f,
+        |_| true,
+    )
+    .await
 }
 
 #[cfg(test)]
