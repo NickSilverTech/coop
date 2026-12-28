@@ -28,7 +28,6 @@ impl CoopStore {
             .hset(&key, "health_path", &cfg.health_path)
             .hset(&key, "default_tenant_id", &cfg.default_tenant_id)
             .hset(&key, "priority", cfg.priority as i64)
-            .hset(&key, "required", if cfg.required { "1" } else { "0" })
             .hset(&key, "enabled", if enabled { "1" } else { "0" })
             .sadd(keys::index_agents(), &cfg.id)
             .query_async::<()>(&mut conn)
@@ -226,8 +225,6 @@ fn agent_from_hash(
         .get("priority")
         .and_then(|s| s.parse().ok())
         .unwrap_or(100);
-    // Connect-first: never treat Redis agents as boot-fatal (legacy required=1 ignored).
-    let _ = map.get("required");
     Ok(AgentBackendConfig {
         id,
         kind,
@@ -244,14 +241,13 @@ fn agent_from_hash(
             .unwrap_or_else(|| "demo-tenant".into()),
         skills,
         priority,
-        required: false,
         routes,
     })
 }
 
 fn kind_str(k: AgentBackendKind) -> &'static str {
     match k {
-        AgentBackendKind::AgentsHttp => "agents_http",
+        AgentBackendKind::Lindle => "lindle",
         AgentBackendKind::Mcp => "mcp",
         AgentBackendKind::A2aPeer => "a2a_peer",
         AgentBackendKind::MasHttp => "mas_http",
@@ -260,7 +256,7 @@ fn kind_str(k: AgentBackendKind) -> &'static str {
 
 fn parse_kind(s: &str) -> Result<AgentBackendKind> {
     Ok(match s {
-        "agents_http" => AgentBackendKind::AgentsHttp,
+        "lindle" | "agents_http" => AgentBackendKind::Lindle,
         "mcp" => AgentBackendKind::Mcp,
         "a2a_peer" => AgentBackendKind::A2aPeer,
         "mas_http" => AgentBackendKind::MasHttp,

@@ -1,7 +1,8 @@
 name: "[PROD] Coop Cloud Run"
 
-# Gateway + Temporal worker. Secret *values* live in GCP Secret Manager (Terraform shells).
-# This workflow mounts them by secret id — do not paste Lindle secrets here.
+# Gateway + Temporal worker: build, push, and roll out new images only.
+# Terraform owns the services' config (runtime SA, env, secrets, CPU/memory, scaling,
+# public access, Artifact Registry). This workflow only swaps the image.
 
 on:
   push:
@@ -27,13 +28,6 @@ env:
   WORKER_SERVICE: coop-temporal-worker
   REGION: ${{ vars.GCP_REGION || 'europe-central2' }}
   ENVIRONMENT: prod
-  # Secret Manager ids (must match Terraform defaults / tfvars)
-  SM_AGENTS: agents-internal-secret
-  SM_REDIS: coop-redis-url
-  SM_KEK: coop-secrets-kek
-  SM_COOP_API: coop-api-key
-  SM_TEMPORAL: temporal-api-key
-  RUN_SA: coop-run-runtime@cognispace.iam.gserviceaccount.com
 
 jobs:
   deploy:
@@ -56,17 +50,6 @@ jobs:
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v3
 
-      - name: Ensure Artifact Registry
-        run: |
-          gcloud artifacts repositories describe "${{ env.SERVICE }}" \
-            --location="${{ env.GAR_LOCATION }}" \
-            --project="${{ env.PROJECT_ID }}" >/dev/null 2>&1 \
-          || gcloud artifacts repositories create "${{ env.SERVICE }}" \
-            --repository-format=docker \
-            --location="${{ env.GAR_LOCATION }}" \
-            --project="${{ env.PROJECT_ID }}" \
-            --description="Coop A2A"
-
       - name: Build and push
         run: |
           gcloud auth configure-docker "${{ env.GAR_LOCATION }}-docker.pkg.dev" --quiet
@@ -81,7 +64,7 @@ jobs:
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
           echo "WORKER_IMAGE=$WORKER" >> "$GITHUB_ENV"
 
-      # Non-secret env only; secrets mounted from Secret Manager (Terraform-created ids).
+      # Image only — Terraform owns everything else on the service.
       - name: Deploy gateway
         id: gateway
         if: ${{ github.event_name == 'push' || inputs.deploy }}
@@ -91,45 +74,18 @@ jobs:
           region: ${{ env.REGION }}
           image: ${{ env.IMAGE }}
           revision_traffic: LATEST=100
-          flags: "--service-account=${{ env.RUN_SA }} --allow-unauthenticated --min-instances=0 --cpu=1 --memory=512Mi --port=8080 --timeout=60"
-          env_vars: |
-            RUST_LOG=info
-            COOP_PROCUREMENT_ORCHESTRATOR=0
-            COOP_REQUIRE_REDIS=1
-            TEMPORAL_ADDRESS=${{ vars.TEMPORAL_ADDRESS }}
-            TEMPORAL_NAMESPACE=${{ vars.TEMPORAL_NAMESPACE || 'default' }}
-            TEMPORAL_TASK_QUEUE=${{ vars.TEMPORAL_TASK_QUEUE || 'procurement' }}
-          secrets: |
-            COOP_REDIS_URL=${{ env.SM_REDIS }}:latest
-            COOP_SECRETS_KEK=${{ env.SM_KEK }}:latest
-            AGENTS_INTERNAL_SECRET=${{ env.SM_AGENTS }}:latest
-            TEMPORAL_API_KEY=${{ env.SM_TEMPORAL }}:latest
 
-      - name: Resolve Coop URL for worker
-        if: ${{ vars.TEMPORAL_ADDRESS != '' && (github.event_name == 'push' || inputs.deploy) }}
-        run: |
-          echo "COOP_BASE_URL=${{ vars.COOP_BASE_URL || steps.gateway.outputs.url }}" >> "$GITHUB_ENV"
-
+      # Image only. Runs only when Terraform manages the worker (TF_DEPLOY_TEMPORAL_WORKER=true).
+      # A parked worker (min instances 0) stays parked; it just gets the new image.
       - name: Deploy Temporal worker
-        if: ${{ vars.TEMPORAL_ADDRESS != '' }}
         id: worker
+        if: ${{ vars.TF_DEPLOY_TEMPORAL_WORKER == 'true' && (github.event_name == 'push' || inputs.deploy) }}
         uses: google-github-actions/deploy-cloudrun@v3
         with:
           service: ${{ env.WORKER_SERVICE }}
           region: ${{ env.REGION }}
           image: ${{ env.WORKER_IMAGE }}
           revision_traffic: LATEST=100
-          flags: "--service-account=${{ env.RUN_SA }} --port=8080 --no-allow-unauthenticated --cpu=1 --memory=512Mi --timeout=300"
-          env_vars: |
-            RUST_LOG=info
-            TEMPORAL_ADDRESS=${{ vars.TEMPORAL_ADDRESS }}
-            TEMPORAL_NAMESPACE=${{ vars.TEMPORAL_NAMESPACE || 'default' }}
-            TEMPORAL_TASK_QUEUE=${{ vars.TEMPORAL_TASK_QUEUE || 'procurement' }}
-            COOP_BASE_URL=${{ env.COOP_BASE_URL }}
-            COOP_DRY_RUN=${{ vars.COOP_DRY_RUN || '0' }}
-          secrets: |
-            COOP_API_KEY=${{ env.SM_COOP_API }}:latest
-            TEMPORAL_API_KEY=${{ env.SM_TEMPORAL }}:latest
 
       - name: Show URL
         if: ${{ github.event_name == 'push' || inputs.deploy }}
@@ -153,7 +109,7 @@ jobs:
           fi
           COMMIT_MSG=$(git log -1 --pretty=%s ${{ github.sha }} | sed 's/"/\\"/g')
           WORKER_LINE=""
-          if [ -n "${{ vars.TEMPORAL_ADDRESS }}" ]; then
+          if [ "${{ vars.TF_DEPLOY_TEMPORAL_WORKER }}" = "true" ]; then
             WORKER_LINE="\n• Worker service: \`${{ env.WORKER_SERVICE }}\`"
           fi
           PAYLOAD=$(cat <<EOF
