@@ -3,8 +3,7 @@
 use super::client::A2aClient;
 use crate::agent_backend::AgentBackend;
 use crate::models::{JsonRpcRequest, JsonRpcResponse};
-use crate::observability::{observe_child, SpanAttrs};
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use coop_registry::AgentBackendConfig;
 use serde_json::json;
 
@@ -33,45 +32,32 @@ impl AgentBackend for A2aPeerClient {
     }
 
     async fn dispatch_skill(&self, skill: &str, req: &JsonRpcRequest) -> Result<JsonRpcResponse> {
-        if !self.cfg.supports(skill) {
-            bail!("agent `{}` does not support skill `{skill}`", self.cfg.id);
-        }
-        let attrs = SpanAttrs {
-            metadata: json!({
-                "backend.kind": "a2a_peer",
-                "agent_id": self.cfg.id,
-                "skill": skill,
-            }),
-            input: Some(json!({ "skill": skill, "peer": self.cfg.id })),
-            tags: vec!["peer".into()],
-            ..Default::default()
-        };
-        observe_child("peer.dispatch", attrs, |sink| async move {
-            let mut forward = req.clone();
-            if let Some(obj) = forward.params.as_object_mut() {
-                obj.insert("skill".into(), json!(skill));
-            }
-            match self
-                .a2a
-                .forward_rpc(&forward)
-                .await
-                .with_context(|| format!("forward to `{}`", self.cfg.id))
-            {
-                Ok(resp) => {
-                    sink.set_output_with(|| {
-                        json!({
-                            "peer": self.cfg.id,
-                            "response": resp.clone(),
-                        })
-                    });
-                    Ok(resp)
+        let input = json!({ "skill": skill, "peer": self.cfg.id });
+        super::dispatch_observed(
+            &self.cfg,
+            "a2a_peer",
+            "peer.dispatch",
+            skill,
+            input,
+            |sink| async move {
+                let mut forward = req.clone();
+                if let Some(obj) = forward.params.as_object_mut() {
+                    obj.insert("skill".into(), json!(skill));
                 }
-                Err(e) => {
-                    sink.set_error(e.to_string());
-                    Err(e)
-                }
-            }
-        })
+                let resp = self
+                    .a2a
+                    .forward_rpc(&forward)
+                    .await
+                    .with_context(|| format!("forward to `{}`", self.cfg.id))?;
+                sink.set_output_with(|| {
+                    json!({
+                        "peer": self.cfg.id,
+                        "response": resp.clone(),
+                    })
+                });
+                Ok(resp)
+            },
+        )
         .await
     }
 }

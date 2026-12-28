@@ -67,4 +67,5 @@ Coop A2A auth hub and HTTP gateway — routes `message/send` across registered a
 | **Proxy** | `hub/mod.rs` (`HubService`) | Controls access (AuthN, scope, fleet, tenant) and injects upstream secrets before forwarding. |
 | **Singleton** | `adapters/http_base.rs::shared_http()`, `observability.rs::Langfuse::global()` | `OnceLock`-backed shared `reqwest::Client` (30s timeout) and optional Langfuse client. |
 | **Strategy** | `HttpBackendBase::authed()` (`AuthStyle`) | Swaps outbound auth headers (`Bearer`, `BearerAndLindleHeader`, `McpSecret`) per backend. |
+| **Template Method** | `adapters::dispatch_observed()` | Shared skill check + tracing span skeleton reused by `lindle`, `mas`, and `peer`. |
 | **Chain of Responsibility** | `gateway.rs` middleware → `hub/` pipeline | Passes requests through denial tracing → AuthN/RBAC → fleet gate → tenant check → dispatch/fallback. |

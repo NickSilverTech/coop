@@ -5,7 +5,6 @@ use crate::agent_backend::AgentBackend;
 use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Task,
 };
-use crate::observability::{observe_child, SpanAttrs};
 use anyhow::{bail, Result};
 use coop_registry::AgentBackendConfig;
 use serde_json::{json, Value};
@@ -111,42 +110,29 @@ impl AgentBackend for AgentsHttpClient {
     }
 
     async fn dispatch_skill(&self, skill: &str, req: &JsonRpcRequest) -> Result<JsonRpcResponse> {
-        if !self.base.cfg.supports(skill) {
-            bail!(
-                "agent `{}` does not support skill `{skill}`",
-                self.base.cfg.id
-            );
-        }
         let message = message_from_params(&req.params);
-        let attrs = SpanAttrs {
-            metadata: json!({
-                "backend.kind": "agents_http",
-                "agent_id": self.base.cfg.id,
-                "skill": skill,
-            }),
-            input: Some(json!({
-                "skill": skill,
-                "data": message.data_value().unwrap_or(json!({})),
-            })),
-            tags: vec!["agents_http".into()],
-            ..Default::default()
-        };
-        observe_child("agents_http.dispatch", attrs, |sink| async move {
-            match self.forward(skill, &message).await {
-                Ok(task) => {
-                    sink.set_output(json!({
+        let input = json!({
+            "skill": skill,
+            "data": message.data_value().unwrap_or(json!({})),
+        });
+        super::dispatch_observed(
+            &self.base.cfg,
+            "agents_http",
+            "agents_http.dispatch",
+            skill,
+            input,
+            |sink| async move {
+                let task = self.forward(skill, &message).await?;
+                sink.set_output_with(|| {
+                    json!({
                         "skill": skill,
                         "agent_id": self.base.cfg.id,
                         "task": task,
-                    }));
-                    Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
-                }
-                Err(e) => {
-                    sink.set_error(e.to_string());
-                    Err(e)
-                }
-            }
-        })
+                    })
+                });
+                Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
+            },
+        )
         .await
     }
 }
