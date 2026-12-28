@@ -1,4 +1,7 @@
-//! Routing BC — AuthN → skill AuthZ → membership → dispatch → audit.
+//! Routing BC — AuthN -> skill AuthZ -> membership -> dispatch -> audit.
+
+mod membership;
+mod results;
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::auth_audit::audit_decision;
@@ -7,9 +10,7 @@ use crate::observability::{observe_root, SpanAttrs};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use coop_domain::{
-    AssuranceLevel, AuthorizationDecision, DenialReason, Fleet, IdentityProof, Principal,
-};
+use coop_domain::{AssuranceLevel, AuthorizationDecision, Fleet, IdentityProof, Principal};
 use coop_identity::IdentityAuth;
 use serde_json::json;
 use std::sync::{Arc, RwLock};
@@ -96,7 +97,7 @@ pub fn dev_open_fleets() -> bool {
     env_flag("COOP_DEV_OPEN_FLEETS")
 }
 
-fn require_redis() -> bool {
+pub(crate) fn require_redis() -> bool {
     env_flag("COOP_REQUIRE_REDIS")
 }
 
@@ -188,7 +189,7 @@ impl HubService {
         let fleet_decision =
             self.ensure_fleet_membership(&auth.principal, &target_id, auth.trust)?;
         audit_decision("a2a.fleet", &fleet_decision);
-        check_tenant_alignment(auth, &req)?;
+        membership::check_tenant_alignment(auth, &req)?;
 
         tracing::info!(
             agent = %auth.principal.agent_id,
@@ -217,7 +218,7 @@ impl HubService {
             })),
             tags: vec!["coop".into(), "a2a".into()],
             user_id: Some(auth.principal.agent_id.clone()),
-            session_id: message_data_tenant(&req),
+            session_id: results::message_data_tenant(&req),
             ..Default::default()
         };
         let explicit = target.is_some();
@@ -227,8 +228,15 @@ impl HubService {
                 .await
             {
                 Ok(mut resp) => {
-                    attach_trust(&mut resp, auth, &target_id, &req);
-                    self.persist_result(auth, skill, &target_id, &fleet_decision, &resp);
+                    results::attach_trust(&mut resp, auth, &target_id, &req);
+                    results::persist_result(
+                        self.store.as_ref(),
+                        auth,
+                        skill,
+                        &target_id,
+                        &fleet_decision,
+                        &resp,
+                    );
                     if let Some(err) = &resp.error {
                         sink.set_error(err.message.clone());
                         sink.set_output(json!({
@@ -251,87 +259,6 @@ impl HubService {
         })
         .await?;
         Ok(result)
-    }
-
-    /// Best-effort hop persistence (`coop:result:*`). Soft-fail unless Redis is required.
-    fn persist_result(
-        &self,
-        auth: &AuthContext,
-        skill: &str,
-        target_id: &str,
-        fleet_decision: &AuthorizationDecision,
-        resp: &JsonRpcResponse,
-    ) {
-        let Some(store) = &self.store else {
-            return;
-        };
-        let status = if resp.error.is_some() {
-            "error"
-        } else if let Some(state) = resp
-            .result
-            .as_ref()
-            .and_then(|r| r.pointer("/artifact/data/state"))
-            .and_then(|v| v.as_str())
-            .and_then(coop_recipes::RunState::parse)
-        {
-            state.persist_status()
-        } else if resp
-            .result
-            .as_ref()
-            .and_then(|r| r.pointer("/artifact/data/ok"))
-            .and_then(|v| v.as_bool())
-            == Some(false)
-        {
-            "error"
-        } else if resp
-            .result
-            .as_ref()
-            .and_then(|r| r.pointer("/artifact/data/partial"))
-            .and_then(|v| v.as_bool())
-            == Some(true)
-        {
-            "partial"
-        } else {
-            "ok"
-        };
-        let artifact_json = if let Some(err) = &resp.error {
-            serde_json::json!({"code": err.code, "message": err.message}).to_string()
-        } else {
-            resp.result
-                .as_ref()
-                .map(|v| v.to_string())
-                .unwrap_or_else(|| "{}".into())
-        };
-        let created_at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
-        let hops_json = coop_recipes::hops_summary_json(&artifact_json);
-        let stored = coop_store::StoredResult {
-            task_id: resp.id.clone(),
-            fleet_id: fleet_decision.fleet_id.clone(),
-            skill: Some(skill.to_string()),
-            target_agent: Some(target_id.to_string()),
-            principal_id: Some(auth.principal.agent_id.clone()),
-            agent_id: auth.principal.mapped_agent_id().map(str::to_string),
-            status: status.into(),
-            assurance: Some(auth.trust.as_str().to_string()),
-            identity_revision: Some(auth.principal.identity_revision),
-            fleet_revision: fleet_decision.fleet_revision,
-            artifact_json,
-            hops_json,
-            created_at,
-        };
-        let store = store.clone();
-        tokio::spawn(async move {
-            if let Err(e) = store.put_result(&stored).await {
-                if require_redis() {
-                    tracing::error!(error = %e, "result persist failed (redis required)");
-                } else {
-                    tracing::debug!(error = %e, "result persist skipped");
-                }
-            }
-        });
     }
 
     pub async fn authorize(
@@ -391,91 +318,10 @@ impl HubService {
         assurance: AssuranceLevel,
     ) -> Result<AuthorizationDecision, HubError> {
         self.sync_fleets().await?;
-        self.check_fleet_member_locked(principal, fleet_id, assurance)
-    }
-
-    fn check_fleet_member_locked(
-        &self,
-        principal: &Principal,
-        fleet_id: &str,
-        assurance: AssuranceLevel,
-    ) -> Result<AuthorizationDecision, HubError> {
         let fleets = self.fleets.read().expect("fleets");
-        if fleets.is_empty() {
-            let mapped = principal.mapped_agent_id().map(str::to_string);
-            return if dev_open_fleets() {
-                Ok(membership_allow(principal, mapped, assurance, None))
-            } else {
-                Err(membership_deny(
-                    principal,
-                    mapped,
-                    assurance,
-                    DenialReason::FleetNotFound,
-                    None,
-                ))
-            };
-        }
-        let mapped = principal.mapped_agent_id().map(str::to_string);
-        let Some(fleet) = fleets.iter().find(|f| f.id == fleet_id) else {
-            return Err(membership_deny(
-                principal,
-                mapped,
-                assurance,
-                DenialReason::FleetNotFound,
-                Some((fleet_id, None)),
-            ));
-        };
-        if !fleet.is_active() {
-            return Err(membership_deny(
-                principal,
-                mapped,
-                assurance,
-                DenialReason::FleetSuspended,
-                Some((&fleet.id, Some(fleet.revision))),
-            ));
-        }
-        // Scoped Service/Admin may seed an empty fleet (POST /fleets → connect).
-        if principal.has_fleet_scope(&fleet.id) {
-            return Ok(membership_allow(principal, mapped, assurance, Some(fleet)));
-        }
-        if fleet.is_empty_roster() {
-            return Err(membership_deny(
-                principal,
-                mapped,
-                assurance,
-                DenialReason::NotFleetMember,
-                Some((&fleet.id, Some(fleet.revision))),
-            ));
-        }
-        let Some(caller) = principal.mapped_agent_id() else {
-            return Err(membership_deny(
-                principal,
-                None,
-                assurance,
-                DenialReason::IdentityMappingMissing,
-                Some((&fleet.id, Some(fleet.revision))),
-            ));
-        };
-        if fleet.contains_active(caller) {
-            return Ok(membership_allow(
-                principal,
-                Some(caller.into()),
-                assurance,
-                Some(fleet),
-            ));
-        }
-        Err(membership_deny(
-            principal,
-            Some(caller.into()),
-            assurance,
-            DenialReason::NotFleetMember,
-            Some((&fleet.id, Some(fleet.revision))),
-        ))
+        membership::check_fleet_member_locked(&fleets, principal, fleet_id, assurance)
     }
 
-    /// Operator must share a fleet with the target.
-    /// Scoped Service/Admin may reach targets only in fleets listed on `principal.fleet_ids`.
-    /// Fail closed: empty roster / missing fleets deny unless `COOP_DEV_OPEN_FLEETS=1`.
     fn ensure_fleet_membership(
         &self,
         principal: &Principal,
@@ -483,76 +329,7 @@ impl HubService {
         assurance: AssuranceLevel,
     ) -> Result<AuthorizationDecision, HubError> {
         let fleets = self.fleets.read().expect("fleets");
-        let mapped = principal.mapped_agent_id().map(str::to_string);
-        if fleets.is_empty() {
-            return if dev_open_fleets() {
-                Ok(membership_allow(principal, mapped, assurance, None))
-            } else {
-                Err(membership_deny(
-                    principal,
-                    mapped,
-                    assurance,
-                    DenialReason::FleetNotFound,
-                    None,
-                ))
-            };
-        }
-
-        if let Some(fleet) = fleets.iter().find(|f| {
-            f.is_active()
-                && !f.is_empty_roster()
-                && principal.has_fleet_scope(&f.id)
-                && f.contains_active(target_id)
-        }) {
-            return Ok(membership_allow(principal, mapped, assurance, Some(fleet)));
-        }
-
-        let Some(caller) = principal.mapped_agent_id() else {
-            return Err(membership_deny(
-                principal,
-                None,
-                assurance,
-                DenialReason::IdentityMappingMissing,
-                None,
-            ));
-        };
-
-        if let Some(fleet) = fleets.iter().find(|f| {
-            f.is_active()
-                && !f.is_empty_roster()
-                && f.contains_active(caller)
-                && f.contains_active(target_id)
-        }) {
-            return Ok(membership_allow(
-                principal,
-                Some(caller.into()),
-                assurance,
-                Some(fleet),
-            ));
-        }
-
-        // Suspended member edge
-        let reason = if fleets.iter().any(|f| {
-            f.is_active()
-                && (f.get(caller).is_some_and(|m| !m.is_active())
-                    || f.get(target_id).is_some_and(|m| !m.is_active()))
-        }) {
-            DenialReason::NotFleetMember
-        } else if fleets
-            .iter()
-            .any(|f| f.contains(target_id) && !f.is_active())
-        {
-            DenialReason::FleetSuspended
-        } else {
-            DenialReason::NotFleetMember
-        };
-        Err(membership_deny(
-            principal,
-            Some(caller.into()),
-            assurance,
-            reason,
-            None,
-        ))
+        membership::ensure_fleet_membership_locked(&fleets, principal, target_id, assurance)
     }
 
     fn resolve_agent(
@@ -600,57 +377,6 @@ impl HubService {
     }
 }
 
-fn membership_allow(
-    principal: &Principal,
-    agent_id: Option<String>,
-    assurance: AssuranceLevel,
-    fleet: Option<&Fleet>,
-) -> AuthorizationDecision {
-    let d = AuthorizationDecision::allow(
-        principal.agent_id.clone(),
-        agent_id,
-        assurance,
-        vec!["fleet:membership".into()],
-    )
-    .with_identity_revision(principal.identity_revision);
-    match fleet {
-        Some(f) => d.with_fleet(f.id.clone(), f.revision),
-        None => d,
-    }
-}
-
-fn membership_deny(
-    principal: &Principal,
-    agent_id: Option<String>,
-    assurance: AssuranceLevel,
-    reason: DenialReason,
-    fleet: Option<(&str, Option<u64>)>,
-) -> HubError {
-    let mut d = AuthorizationDecision::deny(
-        principal.agent_id.clone(),
-        agent_id,
-        assurance,
-        reason,
-        vec!["fleet:membership".into()],
-    )
-    .with_identity_revision(principal.identity_revision);
-    if let Some((fleet_id, rev)) = fleet {
-        d.fleet_id = Some(fleet_id.to_string());
-        d.fleet_revision = rev;
-    }
-    membership_err(&d)
-}
-
-fn membership_err(d: &AuthorizationDecision) -> HubError {
-    audit_decision("fleet.membership", d);
-    let reason = d.reason.map(|r| r.as_str()).unwrap_or("denied");
-    HubError::Auth {
-        status: StatusCode::FORBIDDEN,
-        code: -32003,
-        message: format!("403 Forbidden: {reason}"),
-    }
-}
-
 pub fn req_skill_target(req: &JsonRpcRequest) -> (&str, Option<&str>) {
     let skill = req
         .params
@@ -661,67 +387,6 @@ pub fn req_skill_target(req: &JsonRpcRequest) -> (&str, Option<&str>) {
     (skill, target)
 }
 
-fn message_data_tenant(req: &JsonRpcRequest) -> Option<String> {
-    let data = crate::models::message_from_params(&req.params).data_value()?;
-    coop_recipes::tenant_from_data(&data)
-        .or_else(|| data.get("data").and_then(coop_recipes::tenant_from_data))
-}
-
-/// When principal is bound to a real tenant (not `shared`/empty), message `tenant_id` must match.
-fn check_tenant_alignment(auth: &AuthContext, req: &JsonRpcRequest) -> Result<(), HubError> {
-    let principal_tenant = auth.principal.tenant_id.trim();
-    if principal_tenant.is_empty() || principal_tenant.eq_ignore_ascii_case("shared") {
-        return Ok(());
-    }
-    let Some(msg_tenant) = message_data_tenant(req) else {
-        return Ok(());
-    };
-    if msg_tenant != principal_tenant {
-        return Err(HubError::Auth {
-            status: StatusCode::FORBIDDEN,
-            code: -32003,
-            message: format!(
-                "tenant mismatch: principal tenant_id=`{principal_tenant}` vs args tenantId=`{msg_tenant}`"
-            ),
-        });
-    }
-    Ok(())
-}
-
-fn attach_trust(
-    resp: &mut JsonRpcResponse,
-    auth: &AuthContext,
-    target_agent: &str,
-    req: &JsonRpcRequest,
-) {
-    let Some(obj) = resp.result.as_mut().and_then(|r| r.as_object_mut()) else {
-        return;
-    };
-    let data_tenant = message_data_tenant(req);
-    let principal_tenant = auth.principal.tenant_id.trim();
-    let tenant_id =
-        if principal_tenant.is_empty() || principal_tenant.eq_ignore_ascii_case("shared") {
-            data_tenant
-                .clone()
-                .unwrap_or_else(|| auth.principal.tenant_id.clone())
-        } else {
-            auth.principal.tenant_id.clone()
-        };
-    obj.insert(
-        "coop_trust".into(),
-        serde_json::json!({
-            "band": auth.trust.as_str(),
-            "assurance": auth.trust.as_str(),
-            "proof": auth.proof.as_str(),
-            "agent_id": auth.principal.agent_id,
-            "tenant_id": tenant_id,
-            "principal_tenant_id": auth.principal.tenant_id,
-            "data_tenant_id": data_tenant,
-            "target_agent": target_agent,
-        }),
-    );
-}
-
 fn upstream_err(e: impl Into<anyhow::Error>) -> HubError {
     HubError::Upstream(e.into())
 }
@@ -729,7 +394,7 @@ fn upstream_err(e: impl Into<anyhow::Error>) -> HubError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coop_domain::{FleetAgent, FleetStatus, Role};
+    use coop_domain::{FleetAgent, FleetStatus, MemberStatus, Role};
     use serde_json::json;
 
     #[test]
@@ -894,7 +559,6 @@ mod tests {
 
     #[test]
     fn suspended_member_denied() {
-        use coop_domain::MemberStatus;
         let mut agents = vec![
             FleetAgent::system("operator"),
             FleetAgent::system("agents-http"),
@@ -971,7 +635,7 @@ mod tests {
                 "message": {"role":"user","parts":[{"kind":"data","data":{"tenant_id":"synthapse"}}]}
             }),
         };
-        attach_trust(&mut resp, &auth, "mcp", &req);
+        results::attach_trust(&mut resp, &auth, "mcp", &req);
         let trust = resp.result.as_ref().unwrap()["coop_trust"].clone();
         assert_eq!(trust["agent_id"], "operator");
         assert_eq!(trust["target_agent"], "mcp");

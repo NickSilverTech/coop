@@ -1,10 +1,9 @@
-//! Gateway HTTP handlers split by BC: Identity · Registry · Routing.
+//! Gateway HTTP presentation — Identity · Registry · Routing.
 
 mod health;
 pub mod identity;
 mod registry;
 mod routing;
-pub(crate) mod scope_gate;
 
 pub use health::{health, ready};
 pub use identity::{
@@ -17,10 +16,14 @@ pub use registry::{
 };
 pub use routing::a2a_rpc;
 
+use crate::auth_audit::audit_decision;
 use crate::card::McpBinding;
 use crate::hub::HubService;
+use crate::models::auth_failure;
 use crate::temporal_fleet::TemporalConfig;
-use coop_domain::Fleet;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use coop_domain::{AuthenticationEvidence, AuthorizationDecision, Fleet, Principal, Scope};
 use coop_identity::IdentityAuth;
 use coop_store::CoopStore;
 use std::sync::{Arc, RwLock};
@@ -37,14 +40,54 @@ pub struct AppState {
     pub temporal: TemporalConfig,
 }
 
-pub(crate) fn json_error(
-    status: axum::http::StatusCode,
-    error: impl Into<String>,
-) -> axum::response::Response {
-    use axum::response::IntoResponse;
+pub(crate) fn json_error(status: StatusCode, error: impl Into<String>) -> Response {
     (
         status,
         axum::Json(serde_json::json!({ "error": error.into() })),
     )
         .into_response()
+}
+
+pub(crate) fn require_store<'a>(
+    s: &'a AppState,
+    purpose: &str,
+) -> Result<&'a Arc<CoopStore>, Response> {
+    s.store.as_ref().ok_or_else(|| {
+        json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("redis required for {purpose}"),
+        )
+    })
+}
+
+/// Authenticate + authorize `scope`; always audit; `Err` = ready HTTP response.
+pub async fn require_scope(
+    s: &AppState,
+    headers: &HeaderMap,
+    scope: Scope,
+    audit_event: &str,
+) -> Result<(Principal, AuthenticationEvidence, AuthorizationDecision), Response> {
+    authorize_scope(&s.auth, headers, scope, audit_event).await
+}
+
+pub(crate) async fn authorize_scope(
+    auth: &IdentityAuth,
+    headers: &HeaderMap,
+    scope: Scope,
+    audit_event: &str,
+) -> Result<(Principal, AuthenticationEvidence, AuthorizationDecision), Response> {
+    let (principal, evidence, decision) =
+        auth.authorize_decision(headers, scope).await.map_err(|e| {
+            let msg = e.to_string();
+            let (status, _) = auth_failure(&msg);
+            json_error(status, msg)
+        })?;
+    audit_decision(audit_event, &decision);
+    if !decision.allowed {
+        return Err(json_error(
+            StatusCode::FORBIDDEN,
+            decision.reason.map(|r| r.as_str()).unwrap_or("denied"),
+        ));
+    }
+    Ok((principal, evidence, decision))
 }

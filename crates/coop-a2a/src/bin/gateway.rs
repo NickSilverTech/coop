@@ -8,6 +8,7 @@ use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::Router;
 use clap::Parser;
+use coop_a2a::agent_backend::{connect_backends, mcp_bindings_from_registry};
 use coop_a2a::http::{
     a2a_rpc, agent_card, connect_agent, create_fleet, create_principal, delete_fleet_member,
     get_fleet, get_principal, health, list_fleets, mint_api_credential, patch_fleet,
@@ -15,7 +16,6 @@ use coop_a2a::http::{
 };
 use coop_a2a::hub::HubService;
 use coop_a2a::observability::{observe_root_if, SpanAttrs};
-use coop_a2a::registry_http::{connect_backends, mcp_bindings_from_registry};
 use coop_a2a::temporal_fleet::{self, TemporalConfig};
 use coop_store::bootstrap;
 use serde_json::json;

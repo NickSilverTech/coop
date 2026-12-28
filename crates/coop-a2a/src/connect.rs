@@ -1,9 +1,8 @@
 //! Runtime upstream registration (`POST /agents/connect`) — Registry BC.
 //! Authorized via Identity (`agent.register` permission; assurance step-up is P2).
 
-use crate::agent_backend::{AgentBackend, AgentRegistry};
+use crate::agent_backend::{build_backend, AgentBackend, AgentRegistry};
 use crate::card::McpBinding;
-use crate::registry_http::build_backend;
 use coop_domain::Fleet;
 use coop_registry::{
     agents_http_config, mas_config, mcp_config_with_auth, peer_config, AgentBackendConfig,

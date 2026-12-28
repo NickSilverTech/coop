@@ -1,7 +1,6 @@
 //! Registry HTTP — fleet roster read + lifecycle (Registry BC).
 
-use super::super::scope_gate::require_scope;
-use super::super::{json_error, AppState};
+use super::super::{json_error, require_scope, AppState};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;

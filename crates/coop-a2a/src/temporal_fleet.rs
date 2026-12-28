@@ -492,7 +492,7 @@ async fn require_fleet_op(
     Box<axum::response::Response>,
 > {
     let (principal, evidence, _decision) =
-        crate::http::scope_gate::authorize_scope(&s.auth, headers, scope, "fleet.run.scope")
+        crate::http::authorize_scope(&s.auth, headers, scope, "fleet.run.scope")
             .await
             .map_err(Box::new)?;
     match s

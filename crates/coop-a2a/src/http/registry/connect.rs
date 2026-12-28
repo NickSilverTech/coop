@@ -1,7 +1,6 @@
 //! Registry HTTP — Identity-gated agent connect (Registry BC).
 
-use super::super::scope_gate::require_scope;
-use super::super::{json_error, AppState};
+use super::super::{json_error, require_scope, AppState};
 use crate::auth_audit::audit_decision;
 use crate::connect::{self, ConnectRequest};
 use axum::extract::State;

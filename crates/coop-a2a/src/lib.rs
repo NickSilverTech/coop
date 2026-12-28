@@ -14,13 +14,12 @@ pub mod http_base;
 pub mod hub;
 pub mod models;
 pub mod observability;
-pub mod peer;
-pub mod registry_http;
 pub mod temporal_fleet;
 
 pub use adapters::lindle;
 pub use adapters::mas;
 pub use adapters::mcp;
+pub use adapters::peer;
 
 pub use agent_backend::{AgentBackend, AgentRegistry};
 pub use card::{AgentCapabilities, AgentCard, AgentExtension, McpBinding};

@@ -1,7 +1,6 @@
 //! Identity HTTP — whoami + admin principal / API-key provisioning.
 
-use super::scope_gate::require_scope;
-use super::{json_error, AppState};
+use super::{json_error, require_scope, require_store, AppState};
 use crate::models::auth_failure;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -63,17 +62,6 @@ fn default_label() -> String {
     "default".into()
 }
 
-fn require_store(
-    s: &AppState,
-) -> Result<&std::sync::Arc<coop_store::CoopStore>, (StatusCode, String)> {
-    s.store.as_ref().ok_or_else(|| {
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "redis required for identity provisioning".into(),
-        )
-    })
-}
-
 async fn authorize_mutate(
     s: &AppState,
     headers: &HeaderMap,
@@ -125,9 +113,9 @@ pub async fn create_principal(
     if let Err(resp) = authorize_mutate(&s, &headers).await {
         return resp;
     }
-    let store = match require_store(&s) {
+    let store = match require_store(&s, "identity provisioning") {
         Ok(st) => st,
-        Err((status, msg)) => return json_error(status, msg),
+        Err(resp) => return resp,
     };
     let agent_id = body.agent_id.trim().to_string();
     if agent_id.is_empty() {
@@ -176,9 +164,9 @@ pub async fn get_principal(
     if let Err(resp) = authorize_read(&s, &headers).await {
         return resp;
     }
-    let store = match require_store(&s) {
+    let store = match require_store(&s, "identity provisioning") {
         Ok(st) => st,
-        Err((status, msg)) => return json_error(status, msg),
+        Err(resp) => return resp,
     };
     match store.get_principal(&id).await {
         Ok(Some(p)) => {
@@ -202,9 +190,9 @@ pub async fn patch_principal(
     if let Err(resp) = authorize_mutate(&s, &headers).await {
         return resp;
     }
-    let store = match require_store(&s) {
+    let store = match require_store(&s, "identity provisioning") {
         Ok(st) => st,
-        Err((status, msg)) => return json_error(status, msg),
+        Err(resp) => return resp,
     };
     let existing = match store.get_principal(&id).await {
         Ok(Some(p)) => p,
@@ -251,11 +239,9 @@ pub async fn mint_api_credential(
     if let Err(resp) = authorize_mutate(&s, &headers).await {
         return resp;
     }
-    let store = match require_store(&s) {
+    let store = match require_store(&s, "identity provisioning") {
         Ok(st) => st,
-        Err((status, msg)) => {
-            return (status, Json(serde_json::json!({ "error": msg }))).into_response();
-        }
+        Err(resp) => return resp,
     };
     match store.mint_api_credential(&id, &body.label).await {
         Ok(minted) => {
@@ -299,11 +285,9 @@ pub async fn revoke_api_credential(
     if let Err(resp) = authorize_mutate(&s, &headers).await {
         return resp;
     }
-    let store = match require_store(&s) {
+    let store = match require_store(&s, "identity provisioning") {
         Ok(st) => st,
-        Err((status, msg)) => {
-            return (status, Json(serde_json::json!({ "error": msg }))).into_response();
-        }
+        Err(resp) => return resp,
     };
     match store.revoke_api_credential(&hash).await {
         Ok(agent_id) => {

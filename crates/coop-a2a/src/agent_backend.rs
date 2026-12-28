@@ -130,3 +130,60 @@ impl AgentRegistry {
         self.agents.read().ok().map(|g| f(&g))
     }
 }
+
+/// Build an [`AgentBackend`] adapter from a [`coop_registry::AgentBackendConfig`].
+pub fn build_backend(cfg: &coop_registry::AgentBackendConfig) -> Option<Arc<dyn AgentBackend>> {
+    use coop_registry::AgentBackendKind;
+    match cfg.kind {
+        AgentBackendKind::AgentsHttp => Some(Arc::new(
+            crate::adapters::lindle::AgentsHttpClient::new(cfg.clone()),
+        )),
+        AgentBackendKind::Mcp => Some(Arc::new(crate::adapters::mcp::McpClient::new(cfg.clone()))),
+        AgentBackendKind::A2aPeer => Some(Arc::new(crate::adapters::peer::A2aPeerClient::new(
+            cfg.clone(),
+        ))),
+        AgentBackendKind::MasHttp => Some(Arc::new(crate::adapters::mas::MasHttpClient::new(
+            cfg.clone(),
+        ))),
+    }
+}
+
+/// Extract MCP extension bindings from a [`coop_registry::RegistryConfig`].
+pub fn mcp_bindings_from_registry(
+    registry: &coop_registry::RegistryConfig,
+) -> Vec<crate::card::McpBinding> {
+    registry
+        .backends
+        .iter()
+        .filter(|b| b.kind == coop_registry::AgentBackendKind::Mcp)
+        .map(|b| crate::card::McpBinding::from_backend(&b.id, &b.base_url))
+        .collect()
+}
+
+/// Wire backends from Redis/connect config. Empty OK — use Identity-gated `POST /agents/connect`.
+///
+/// **No upstream health at boot** — Cloud Run must bind `:PORT` quickly. Redis-registered
+/// adapters are loaded without `ensure_ready` (that runs on `POST /agents/connect` and
+/// `GET /ready`). A dead upstream must not prevent the hub from starting.
+pub async fn connect_backends(registry: &coop_registry::RegistryConfig) -> Result<AgentRegistry> {
+    let mut connected = Vec::new();
+    for cfg in &registry.backends {
+        let Some(backend) = build_backend(cfg) else {
+            continue;
+        };
+        tracing::info!(
+            id = %cfg.id,
+            kind = ?cfg.kind,
+            url = %cfg.base_url,
+            "loaded agent from registry (health deferred to /ready)"
+        );
+        connected.push(backend);
+    }
+    let registry = AgentRegistry::new(connected);
+    if registry.is_empty() {
+        tracing::warn!(
+            "no agents yet — POST /agents/connect with gateway-service-key (or Admin/OIDC/mTLS)"
+        );
+    }
+    Ok(registry)
+}
