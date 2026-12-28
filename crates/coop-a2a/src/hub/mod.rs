@@ -128,7 +128,10 @@ impl HubService {
         match &self.store {
             Some(store) => match store.list_fleets().await {
                 Ok(fleets) => {
-                    *self.fleets.write().expect("fleets") = fleets;
+                    *self
+                        .fleets
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = fleets;
                     Ok(())
                 }
                 Err(e) => Err(HubError::Auth {
@@ -317,7 +320,10 @@ impl HubService {
         assurance: AssuranceLevel,
     ) -> Result<AuthorizationDecision, HubError> {
         self.sync_fleets().await?;
-        let fleets = self.fleets.read().expect("fleets");
+        let fleets = self
+            .fleets
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         membership::check_fleet_member_locked(&fleets, principal, fleet_id, assurance)
     }
 
@@ -327,7 +333,10 @@ impl HubService {
         target_id: &str,
         assurance: AssuranceLevel,
     ) -> Result<AuthorizationDecision, HubError> {
-        let fleets = self.fleets.read().expect("fleets");
+        let fleets = self
+            .fleets
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         membership::ensure_fleet_membership_locked(&fleets, principal, target_id, assurance)
     }
 

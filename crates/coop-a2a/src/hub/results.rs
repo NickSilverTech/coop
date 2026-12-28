@@ -52,10 +52,7 @@ pub(super) fn persist_result(
             .map(|v| v.to_string())
             .unwrap_or_else(|| "{}".into())
     };
-    let created_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
+    let created_at = crate::unix_millis();
     let hops_json = coop_recipes::hops_summary_json(&artifact_json);
     let stored = coop_store::StoredResult {
         task_id: resp.id.clone(),

@@ -100,62 +100,54 @@ impl AgentsHttpClient {
     }
 }
 
+#[async_trait::async_trait]
 impl AgentBackend for AgentsHttpClient {
     fn config(&self) -> &AgentBackendConfig {
         self.base.config()
     }
 
-    fn ensure_ready(
-        &self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async move { self.base.ensure_ready("AgentsHttp backend connected").await })
+    async fn ensure_ready(&self) -> Result<()> {
+        self.base.ensure_ready("AgentsHttp backend connected").await
     }
 
-    fn dispatch_skill<'a>(
-        &'a self,
-        skill: &'a str,
-        req: &'a JsonRpcRequest,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>>
-    {
-        Box::pin(async move {
-            if !self.base.cfg.supports(skill) {
-                bail!(
-                    "agent `{}` does not support skill `{skill}`",
-                    self.base.cfg.id
-                );
-            }
-            let message = message_from_params(&req.params);
-            let attrs = SpanAttrs {
-                metadata: json!({
-                    "backend.kind": "agents_http",
-                    "agent_id": self.base.cfg.id,
-                    "skill": skill,
-                }),
-                input: Some(json!({
-                    "skill": skill,
-                    "data": message.data_value().unwrap_or(json!({})),
-                })),
-                tags: vec!["agents_http".into()],
-                ..Default::default()
-            };
-            observe_child("agents_http.dispatch", attrs, |sink| async move {
-                match self.forward(skill, &message).await {
-                    Ok(task) => {
-                        sink.set_output(json!({
-                            "skill": skill,
-                            "agent_id": self.base.cfg.id,
-                            "task": task,
-                        }));
-                        Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
-                    }
-                    Err(e) => {
-                        sink.set_error(e.to_string());
-                        Err(e)
-                    }
+    async fn dispatch_skill(&self, skill: &str, req: &JsonRpcRequest) -> Result<JsonRpcResponse> {
+        if !self.base.cfg.supports(skill) {
+            bail!(
+                "agent `{}` does not support skill `{skill}`",
+                self.base.cfg.id
+            );
+        }
+        let message = message_from_params(&req.params);
+        let attrs = SpanAttrs {
+            metadata: json!({
+                "backend.kind": "agents_http",
+                "agent_id": self.base.cfg.id,
+                "skill": skill,
+            }),
+            input: Some(json!({
+                "skill": skill,
+                "data": message.data_value().unwrap_or(json!({})),
+            })),
+            tags: vec!["agents_http".into()],
+            ..Default::default()
+        };
+        observe_child("agents_http.dispatch", attrs, |sink| async move {
+            match self.forward(skill, &message).await {
+                Ok(task) => {
+                    sink.set_output(json!({
+                        "skill": skill,
+                        "agent_id": self.base.cfg.id,
+                        "task": task,
+                    }));
+                    Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
                 }
-            })
-            .await
+                Err(e) => {
+                    sink.set_error(e.to_string());
+                    Err(e)
+                }
+            }
         })
+        .await
     }
 }
 

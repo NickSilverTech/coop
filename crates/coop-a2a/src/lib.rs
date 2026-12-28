@@ -19,3 +19,10 @@ pub use agent_backend::{AgentBackend, AgentRegistry};
 pub use card::{AgentCapabilities, AgentCard, AgentExtension, McpBinding};
 pub use hub::{AuthContext, HubError, HubService};
 pub use models::*;
+
+pub(crate) fn unix_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}

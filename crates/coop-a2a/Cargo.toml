@@ -11,6 +11,7 @@ path = "src/bin/gateway.rs"
 
 [dependencies]
 anyhow.workspace = true
+async-trait = "0.1"
 thiserror.workspace = true
 axum.workspace = true
 clap.workspace = true
@@ -20,7 +21,6 @@ coop-domain = { path = "../coop-domain" }
 coop-identity = { path = "../coop-identity" }
 coop-store = { path = "../coop-store" }
 coop-temporal = { path = "../coop-temporal" }
-http.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

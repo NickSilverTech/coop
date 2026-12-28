@@ -63,12 +63,12 @@ pub async fn fleet_signal(
             Ok(v) => v,
             Err(resp) => return *resp,
         };
-    if let Err(msg) = ensure_workflow_in_fleet(&workflow_id, &fleet_id) {
-        return json_error(StatusCode::FORBIDDEN, msg);
+    if let Err(resp) = ensure_workflow_in_fleet(&workflow_id, &fleet_id) {
+        return resp;
     }
     body.actor = match bind_signal_actor(&principal, &fleet_id, &body.actor) {
         Ok(a) => a,
-        Err(msg) => return json_error(StatusCode::FORBIDDEN, msg),
+        Err(resp) => return resp,
     };
     match signal_fleet_run(&workflow_id, body).await {
         Ok(res) => Json(res).into_response(),
@@ -86,8 +86,8 @@ pub async fn fleet_status(
     {
         return *resp;
     }
-    if let Err(msg) = ensure_workflow_in_fleet(&workflow_id, &fleet_id) {
-        return json_error(StatusCode::FORBIDDEN, msg);
+    if let Err(resp) = ensure_workflow_in_fleet(&workflow_id, &fleet_id) {
+        return resp;
     }
     match describe_fleet_run(&workflow_id).await {
         Ok(res) => Json(res).into_response(),
@@ -128,10 +128,7 @@ fn persist_run_start(
     let Some(store) = hub.store().cloned() else {
         return;
     };
-    let updated_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
+    let updated_at = crate::unix_millis();
     let run = coop_store::StoredRun {
         workflow_id: workflow_id.to_string(),
         fleet_id: fleet_id.to_string(),
@@ -148,13 +145,14 @@ fn persist_run_start(
     });
 }
 
-fn ensure_workflow_in_fleet(workflow_id: &str, fleet_id: &str) -> Result<(), String> {
+fn ensure_workflow_in_fleet(workflow_id: &str, fleet_id: &str) -> Result<(), Response> {
     let prefix = format!("proc:{fleet_id}:");
     if workflow_id.starts_with(&prefix) {
         Ok(())
     } else {
-        Err(format!(
-            "workflow_fleet_mismatch: `{workflow_id}` is not bound to fleet `{fleet_id}`"
+        Err(json_error(
+            StatusCode::FORBIDDEN,
+            format!("workflow_fleet_mismatch: `{workflow_id}` is not bound to fleet `{fleet_id}`"),
         ))
     }
 }
@@ -163,16 +161,22 @@ fn bind_signal_actor(
     principal: &coop_domain::Principal,
     fleet_id: &str,
     body_actor: &str,
-) -> Result<String, String> {
+) -> Result<String, Response> {
     if principal.has_fleet_scope(fleet_id) {
         return Ok(body_actor.to_string());
     }
-    let caller = principal
-        .mapped_agent_id()
-        .ok_or_else(|| "identity_mapping_missing: signal requires agent mapping".to_string())?;
+    let caller = principal.mapped_agent_id().ok_or_else(|| {
+        json_error(
+            StatusCode::FORBIDDEN,
+            "identity_mapping_missing: signal requires agent mapping",
+        )
+    })?;
     if body_actor != caller {
-        return Err(format!(
-            "actor `{body_actor}` must equal caller `{caller}` (body agent_id is not authoritative)"
+        return Err(json_error(
+            StatusCode::FORBIDDEN,
+            format!(
+                "actor `{body_actor}` must equal caller `{caller}` (body agent_id is not authoritative)"
+            ),
         ));
     }
     Ok(caller.to_string())

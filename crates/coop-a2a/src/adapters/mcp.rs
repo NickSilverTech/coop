@@ -209,72 +209,54 @@ impl McpClient {
     }
 }
 
+#[async_trait::async_trait]
 impl AgentBackend for McpClient {
     fn config(&self) -> &AgentBackendConfig {
         self.base.config()
     }
 
-    fn ensure_ready(
-        &self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async move {
-            let body = json!({
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": { "name": "coop-gateway", "version": env!("CARGO_PKG_VERSION") }
-                }
-            });
-            let resp = self
-                .post_mcp(&body, &self.base.cfg.default_tenant_id)
-                .await
-                .context("MCP initialize")?;
-            if resp.get("error").is_some() {
-                bail!("MCP initialize error: {resp}");
+    async fn ensure_ready(&self) -> Result<()> {
+        let body = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": { "name": "coop-gateway", "version": env!("CARGO_PKG_VERSION") }
             }
-            tracing::info!(
-                id = %self.base.cfg.id,
-                url = %self.base.cfg.base_url,
-                "Mcp backend connected"
-            );
-            Ok(())
-        })
+        });
+        let resp = self
+            .post_mcp(&body, &self.base.cfg.default_tenant_id)
+            .await
+            .context("MCP initialize")?;
+        if resp.get("error").is_some() {
+            bail!("MCP initialize error: {resp}");
+        }
+        tracing::info!(
+            id = %self.base.cfg.id,
+            url = %self.base.cfg.base_url,
+            "Mcp backend connected"
+        );
+        Ok(())
     }
 
-    fn dispatch_skill<'a>(
-        &'a self,
-        skill: &'a str,
-        req: &'a JsonRpcRequest,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>>
-    {
-        Box::pin(async move {
-            let task = self
-                .forward(skill, &message_from_params(&req.params))
-                .await?;
-            Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
-        })
+    async fn dispatch_skill(&self, skill: &str, req: &JsonRpcRequest) -> Result<JsonRpcResponse> {
+        let task = self
+            .forward(skill, &message_from_params(&req.params))
+            .await?;
+        Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
     }
 
-    fn tool_schema<'a>(
-        &'a self,
-        skill: &'a str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<ToolSchema>> + Send + 'a>> {
-        Box::pin(async move { self.cached_schema(skill).await })
+    async fn tool_schema(&self, skill: &str) -> Option<ToolSchema> {
+        self.cached_schema(skill).await
     }
 
-    fn list_mcp_tools(
-        &self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Vec<String>>>> + Send + '_>>
-    {
-        Box::pin(async move {
-            let listed = self.tools_list(&self.base.cfg.default_tenant_id).await?;
-            let mut names: Vec<String> = listed.keys().cloned().collect();
-            names.sort();
-            *self.tools.lock().await = Some(listed);
-            Ok(Some(names))
-        })
+    async fn list_mcp_tools(&self) -> Result<Option<Vec<String>>> {
+        let listed = self.tools_list(&self.base.cfg.default_tenant_id).await?;
+        let mut names: Vec<String> = listed.keys().cloned().collect();
+        names.sort();
+        *self.tools.lock().await = Some(listed);
+        Ok(Some(names))
     }
 }

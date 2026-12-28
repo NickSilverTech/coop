@@ -37,74 +37,66 @@ impl MasHttpClient {
     }
 }
 
+#[async_trait::async_trait]
 impl AgentBackend for MasHttpClient {
     fn config(&self) -> &AgentBackendConfig {
         self.base.config()
     }
 
-    fn ensure_ready(
-        &self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async move { self.base.ensure_ready("HTTP route adapter connected").await })
+    async fn ensure_ready(&self) -> Result<()> {
+        self.base.ensure_ready("HTTP route adapter connected").await
     }
 
-    fn dispatch_skill<'a>(
-        &'a self,
-        skill: &'a str,
-        req: &'a JsonRpcRequest,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>>
-    {
-        Box::pin(async move {
-            if !self.base.cfg.supports(skill) {
-                bail!(
-                    "agent `{}` does not support skill `{skill}`",
-                    self.base.cfg.id
-                );
-            }
-            let message = message_from_params(&req.params);
-            let attrs = SpanAttrs {
-                metadata: json!({
-                    "backend.kind": "mas",
-                    "agent_id": self.base.cfg.id,
-                    "skill": skill,
-                }),
-                input: Some(json!({
-                    "skill": skill,
-                    "data": message.data_value().unwrap_or(json!({})),
-                })),
-                tags: vec!["mas".into()],
-                ..Default::default()
-            };
-            observe_child("mas.dispatch", attrs, |sink| async move {
-                match self.forward(skill, &message).await {
-                    Ok(data) => {
-                        sink.set_output(json!({
-                            "skill": skill,
-                            "agent_id": self.base.cfg.id,
-                            "data": data.clone(),
-                        }));
-                        let task = completed_task(
-                            skill,
-                            Artifact {
-                                name: format!("{}_{skill}", self.base.cfg.id),
-                                mime_type: "application/json".into(),
-                                data,
-                            },
-                            Message {
-                                role: "agent".into(),
-                                parts: vec![],
-                            },
-                        );
-                        Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
-                    }
-                    Err(e) => {
-                        sink.set_error(e.to_string());
-                        Err(e)
-                    }
+    async fn dispatch_skill(&self, skill: &str, req: &JsonRpcRequest) -> Result<JsonRpcResponse> {
+        if !self.base.cfg.supports(skill) {
+            bail!(
+                "agent `{}` does not support skill `{skill}`",
+                self.base.cfg.id
+            );
+        }
+        let message = message_from_params(&req.params);
+        let attrs = SpanAttrs {
+            metadata: json!({
+                "backend.kind": "mas",
+                "agent_id": self.base.cfg.id,
+                "skill": skill,
+            }),
+            input: Some(json!({
+                "skill": skill,
+                "data": message.data_value().unwrap_or(json!({})),
+            })),
+            tags: vec!["mas".into()],
+            ..Default::default()
+        };
+        observe_child("mas.dispatch", attrs, |sink| async move {
+            match self.forward(skill, &message).await {
+                Ok(data) => {
+                    sink.set_output(json!({
+                        "skill": skill,
+                        "agent_id": self.base.cfg.id,
+                        "data": data.clone(),
+                    }));
+                    let task = completed_task(
+                        skill,
+                        Artifact {
+                            name: format!("{}_{skill}", self.base.cfg.id),
+                            mime_type: "application/json".into(),
+                            data,
+                        },
+                        Message {
+                            role: "agent".into(),
+                            parts: vec![],
+                        },
+                    );
+                    Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
                 }
-            })
-            .await
+                Err(e) => {
+                    sink.set_error(e.to_string());
+                    Err(e)
+                }
+            }
         })
+        .await
     }
 }
 

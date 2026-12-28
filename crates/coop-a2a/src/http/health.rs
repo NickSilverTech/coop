@@ -32,7 +32,7 @@ async fn build_ready_report(s: &AppState) -> Value {
     let agents = check_agents(s).await;
     let connectors = connectors_from_agents(&agents);
 
-    let fleets_n = s.fleets.read().map(|g| g.len()).unwrap_or(0);
+    let fleets_n = s.read_fleets().len();
     let agents_n = agents["items"].as_array().map(|a| a.len()).unwrap_or(0);
     let connectors_n = connectors["connected"].as_u64().unwrap_or(0);
     let agents_ok = agents["ok"].as_bool() == Some(true);
@@ -218,7 +218,6 @@ mod tests {
             public_url: "http://127.0.0.1:7090".into(),
             hub,
             auth,
-            fleets,
             mcp: Arc::new(RwLock::new(vec![])),
             store: None,
             connect_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -296,7 +295,6 @@ mod tests {
             public_url: "http://127.0.0.1:7090".into(),
             hub,
             auth,
-            fleets,
             mcp: Arc::new(RwLock::new(vec![])),
             store: None,
             connect_lock: Arc::new(tokio::sync::Mutex::new(())),

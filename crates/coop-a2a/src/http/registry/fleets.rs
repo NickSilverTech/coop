@@ -356,7 +356,7 @@ async fn load_fleets(s: &AppState) -> Result<Vec<Fleet>, axum::response::Respons
             )
         })
     } else {
-        Ok(s.fleets.read().expect("fleets").clone())
+        Ok(s.read_fleets())
     }
 }
 
@@ -369,12 +369,7 @@ async fn load_fleet(s: &AppState, id: &str) -> Result<Option<Fleet>, axum::respo
             )
         })
     } else {
-        Ok(s.fleets
-            .read()
-            .expect("fleets")
-            .iter()
-            .find(|f| f.id == id)
-            .cloned())
+        Ok(s.read_fleets().into_iter().find(|f| f.id == id))
     }
 }
 
@@ -387,7 +382,10 @@ async fn persist_fleet(s: &AppState, fleet: &Fleet) -> Result<(), axum::response
             ));
         }
     }
-    let mut fleets = s.fleets.write().expect("fleets");
+    let fleets_arc = s.fleets_handle();
+    let mut fleets = fleets_arc
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(existing) = fleets.iter_mut().find(|f| f.id == fleet.id) {
         *existing = fleet.clone();
     } else {

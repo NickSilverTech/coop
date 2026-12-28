@@ -16,6 +16,10 @@ pub use fleets::{
 };
 
 pub async fn agent_card(State(s): State<AppState>) -> impl IntoResponse {
-    let mcp = s.mcp.read().expect("mcp").clone();
+    let mcp = s
+        .mcp
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
     Json(build_card(&s.public_url, s.hub.agents(), &s.auth, &mcp))
 }

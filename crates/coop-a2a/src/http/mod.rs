@@ -34,11 +34,24 @@ pub struct AppState {
     pub public_url: String,
     pub hub: HubService,
     pub auth: Arc<IdentityAuth>,
-    pub fleets: Arc<RwLock<Vec<Fleet>>>,
     pub mcp: Arc<RwLock<Vec<McpBinding>>>,
     pub store: Option<Arc<CoopStore>>,
     pub connect_lock: Arc<tokio::sync::Mutex<()>>,
     pub temporal: TemporalConfig,
+}
+
+impl AppState {
+    pub fn read_fleets(&self) -> Vec<Fleet> {
+        self.hub
+            .fleets()
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn fleets_handle(&self) -> Arc<RwLock<Vec<Fleet>>> {
+        self.hub.fleets()
+    }
 }
 
 pub(crate) fn json_error(status: StatusCode, error: impl Into<String>) -> Response {

@@ -225,16 +225,15 @@ fn build_span(
         otel_str("langfuse.observation.type", "span"),
         otel_str("langfuse.trace.name", name),
     ];
+    let mut push_pair = |lf_key: &str, key: &str, val: &str| {
+        attributes.push(otel_str(lf_key, val));
+        attributes.push(otel_str(key, val));
+    };
     if let Some(uid) = &attrs.user_id {
-        attributes.push(otel_str("langfuse.user.id", uid));
-        attributes.push(otel_str("user.id", uid));
+        push_pair("langfuse.user.id", "user.id", uid);
     }
     if let Some(sid) = &attrs.session_id {
-        attributes.push(otel_str("langfuse.session.id", sid));
-        attributes.push(otel_str("session.id", sid));
-    }
-    for tag in &attrs.tags {
-        attributes.push(otel_str("langfuse.trace.tags", tag));
+        push_pair("langfuse.session.id", "session.id", sid);
     }
     if let Some(obj) = attrs.metadata.as_object() {
         for (k, v) in obj {
@@ -242,19 +241,17 @@ fn build_span(
                 .as_str()
                 .map(str::to_string)
                 .unwrap_or_else(|| v.to_string());
-            attributes.push(otel_str(&format!("langfuse.trace.metadata.{k}"), &s));
-            attributes.push(otel_str(k, &s));
+            push_pair(&format!("langfuse.trace.metadata.{k}"), k, &s);
         }
     }
     if let Some(input) = attrs.input.as_ref().map(redact_value) {
-        let s = input.to_string();
-        attributes.push(otel_str("langfuse.observation.input", &s));
-        attributes.push(otel_str("input", &s));
+        push_pair("langfuse.observation.input", "input", &input.to_string());
     }
     if let Some(output) = attrs.output.as_ref().map(redact_value) {
-        let s = output.to_string();
-        attributes.push(otel_str("langfuse.observation.output", &s));
-        attributes.push(otel_str("output", &s));
+        push_pair("langfuse.observation.output", "output", &output.to_string());
+    }
+    for tag in &attrs.tags {
+        attributes.push(otel_str("langfuse.trace.tags", tag));
     }
     if let Some(msg) = &attrs.status_message {
         attributes.push(otel_str("langfuse.observation.status_message", msg));

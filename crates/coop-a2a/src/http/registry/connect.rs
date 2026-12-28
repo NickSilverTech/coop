@@ -37,14 +37,7 @@ pub async fn connect_agent(
 
     let prepared = match connect::prepare(body).await {
         Ok(p) => p,
-        Err(msg) => {
-            let status = if msg.starts_with("upstream") {
-                StatusCode::BAD_GATEWAY
-            } else {
-                StatusCode::BAD_REQUEST
-            };
-            return json_error(status, msg);
-        }
+        Err(err) => return json_error(err.status(), err.to_string()),
     };
 
     let _guard = s.connect_lock.lock().await;
@@ -58,8 +51,14 @@ pub async fn connect_agent(
         }
     }
     let c = {
-        let mut fleets = s.fleets.write().expect("fleets");
-        let mut mcp = s.mcp.write().expect("mcp");
+        let fleets_arc = s.fleets_handle();
+        let mut fleets = fleets_arc
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut mcp = s
+            .mcp
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         connect::commit(prepared, s.hub.agents(), &mut fleets, &mut mcp)
     };
     tracing::info!(
@@ -118,12 +117,7 @@ async fn authorize_connect_fleet(
     if let Err(e) = s.hub.sync_fleets().await {
         return Err(json_error(e.http_status(), e.to_string()));
     }
-    let exists = s
-        .fleets
-        .read()
-        .expect("fleets")
-        .iter()
-        .any(|f| f.id == fleet_id);
+    let exists = s.read_fleets().iter().any(|f| f.id == fleet_id);
     if exists {
         match s
             .hub
