@@ -149,19 +149,12 @@ impl CoopGateway for CoopHttpAdapter {
             .a2a_send(&args.skill, &args.target_agent, args.data)
             .await?;
         // Prefer nested data / artifact; else whole result.
-        if let Some(data) = task.pointer("/status/message/parts/0/data").cloned() {
-            return Ok(data);
-        }
-        if let Some(data) = task
-            .pointer("/artifact/data")
+        Ok(task
+            .pointer("/status/message/parts/0/data")
+            .or_else(|| task.pointer("/artifact/data"))
             .or_else(|| task.pointer("/artifacts/0/data"))
+            .or_else(|| task.get("data"))
             .cloned()
-        {
-            return Ok(data);
-        }
-        if let Some(data) = task.get("data").cloned() {
-            return Ok(data);
-        }
-        Ok(task)
+            .unwrap_or(task))
     }
 }

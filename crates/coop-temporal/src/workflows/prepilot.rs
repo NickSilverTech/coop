@@ -11,8 +11,8 @@ use temporalio_sdk::{
 };
 
 use super::onboard::{TenantOnboarding, TenantOnboardingInput, TenantOnboardingResult};
-use super::{activity_opts, await_signal, invoke_skill, load_fleet};
-use crate::domain::{Fleet, GateCommand, GateDecisionKind, PipelineStatus, GATE_TIMEOUT};
+use super::{activity_opts, await_authorized_gate, await_signal, invoke_skill, load_fleet};
+use crate::domain::{Fleet, GateCommand, PipelineStatus, GATE_TIMEOUT};
 
 /// Fallback only when Lindle `prepilot.plan` is unavailable.
 const FALLBACK_REVIEW_GATE: &str = "prepilot.review";
@@ -219,43 +219,26 @@ impl PrePilotAnalysis {
             s.pending_gate = Some(review_gate.clone());
             s.gate = None;
         });
-        loop {
-            let Some(gate) =
-                await_signal(ctx, GATE_TIMEOUT, |s| s.gate.is_some(), |s| s.gate.take()).await
-            else {
-                ctx.state_mut(|s| s.pending_gate = None);
-                return Ok(input.result(
-                    PipelineStatus::TimedOut,
-                    Some(conclusion),
-                    ctx.state(|s| s.answer_pack.clone()),
-                    None,
-                    None,
-                    Some(plan),
-                ));
-            };
-            let gate = gate.normalize();
-            if !fleet.allows_member(&gate.actor) {
-                continue;
-            }
-            match gate.decision {
-                GateDecisionKind::Approve => {
-                    ctx.state_mut(|s| s.pending_gate = None);
-                    return start_onboard_child(ctx, &input, conclusion, plan, Some(gate)).await;
-                }
-                GateDecisionKind::Reject => {
-                    ctx.state_mut(|s| s.pending_gate = None);
-                    return Ok(input.result(
-                        PipelineStatus::Rejected,
-                        Some(conclusion),
-                        ctx.state(|s| s.answer_pack.clone()),
-                        None,
-                        Some(gate),
-                        Some(plan),
-                    ));
-                }
-                GateDecisionKind::Changes => continue,
-            }
+        let (status, gate) = await_authorized_gate(
+            ctx,
+            &fleet,
+            GATE_TIMEOUT,
+            |s| s.gate.is_some(),
+            |s| s.gate.take(),
+            |s| s.pending_gate = None,
+        )
+        .await;
+        if status == PipelineStatus::Completed {
+            return start_onboard_child(ctx, &input, conclusion, plan, gate).await;
         }
+        Ok(input.result(
+            status,
+            Some(conclusion),
+            ctx.state(|s| s.answer_pack.clone()),
+            None,
+            gate,
+            Some(plan),
+        ))
     }
 
     #[signal(name = "AnswerBatch")]

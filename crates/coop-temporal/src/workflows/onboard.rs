@@ -5,8 +5,10 @@ use serde_json::{json, Value};
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult};
 
-use super::{activity_opts, await_signal, invoke_skill, load_fleet, provision_activity_opts};
-use crate::domain::{Fleet, GateCommand, GateDecisionKind, PipelineStatus, GATE_TIMEOUT};
+use super::{
+    activity_opts, await_authorized_gate, invoke_skill, load_fleet, provision_activity_opts,
+};
+use crate::domain::{Fleet, GateCommand, PipelineStatus, GATE_TIMEOUT};
 
 pub const REVIEW_TENANT: &str = "onboard.review_tenant";
 pub const ONBOARDING_PROVISION: &str = "onboarding.provision";
@@ -156,26 +158,16 @@ impl TenantOnboarding {
         }
 
         ctx.state_mut(|s| s.pending_gate = Some(REVIEW_TENANT.into()));
-        loop {
-            let Some(gate) =
-                await_signal(ctx, GATE_TIMEOUT, |s| s.gate.is_some(), |s| s.gate.take()).await
-            else {
-                ctx.state_mut(|s| s.pending_gate = None);
-                return Ok(input.result(PipelineStatus::TimedOut, tenant_id, seed_summary, None));
-            };
-            let gate = gate.normalize();
-            if !fleet.allows_member(&gate.actor) {
-                continue;
-            }
-            let status = match gate.decision {
-                GateDecisionKind::Approve => PipelineStatus::Completed,
-                GateDecisionKind::Reject => PipelineStatus::Rejected,
-                // MVP: stay waiting for a later approve/reject signal.
-                GateDecisionKind::Changes => continue,
-            };
-            ctx.state_mut(|s| s.pending_gate = None);
-            return Ok(input.result(status, tenant_id, seed_summary, Some(gate)));
-        }
+        let (status, gate) = await_authorized_gate(
+            ctx,
+            &fleet,
+            GATE_TIMEOUT,
+            |s| s.gate.is_some(),
+            |s| s.gate.take(),
+            |s| s.pending_gate = None,
+        )
+        .await;
+        Ok(input.result(status, tenant_id, seed_summary, gate))
     }
 
     #[signal(name = "GateDecision")]

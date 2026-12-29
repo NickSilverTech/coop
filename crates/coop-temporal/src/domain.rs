@@ -256,32 +256,37 @@ pub struct Fleet {
 
 impl Fleet {
     pub fn from_json(fleet_id: &str, body: &Value) -> crate::error::Result<Self> {
-        let id = body
-            .get("id")
-            .and_then(|v| v.as_str())
-            .unwrap_or(fleet_id)
-            .to_string();
+        #[derive(Deserialize)]
+        struct RawAgent {
+            #[serde(default)]
+            id: String,
+            #[serde(default = "default_agent_role")]
+            role: String,
+        }
+        fn default_agent_role() -> String {
+            "system".into()
+        }
+        #[derive(Deserialize)]
+        struct RawFleet {
+            #[serde(default)]
+            id: Option<String>,
+            #[serde(default)]
+            agents: Vec<RawAgent>,
+        }
+
+        let raw: RawFleet = serde_json::from_value(body.clone())
+            .map_err(|e| crate::error::Error::fleet(fleet_id, format!("invalid json: {e}")))?;
+        let id = raw.id.unwrap_or_else(|| fleet_id.to_string());
         let mut members = Vec::new();
         let mut systems = Vec::new();
-        for a in body
-            .get("agents")
-            .and_then(|v| v.as_array())
-            .into_iter()
-            .flatten()
-        {
-            let aid = a
-                .get("id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            if aid.is_empty() {
+        for a in raw.agents {
+            if a.id.is_empty() {
                 continue;
             }
-            members.push(aid.clone());
-            match a.get("role").and_then(|v| v.as_str()).unwrap_or("system") {
-                "system" | "agent" => systems.push(aid),
-                _ => {}
+            if matches!(a.role.as_str(), "system" | "agent") {
+                systems.push(a.id.clone());
             }
+            members.push(a.id);
         }
         if members.is_empty() {
             return Err(crate::error::Error::fleet(&id, "has no members"));
@@ -328,40 +333,52 @@ pub struct SequenceStageResult {
 
 impl SequenceStageResult {
     pub fn from_task(task: &Value, dry_run: bool) -> Self {
+        #[derive(Deserialize, Default)]
+        struct RawHop {
+            #[serde(default)]
+            id: String,
+            #[serde(default)]
+            skill: String,
+            #[serde(default)]
+            target_agent: String,
+            #[serde(default)]
+            status: String,
+            #[serde(default)]
+            result: Value,
+        }
+        #[derive(Deserialize, Default)]
+        struct RawStage {
+            #[serde(default)]
+            on: Option<String>,
+            #[serde(default)]
+            next: Option<String>,
+            #[serde(default)]
+            awaiting_human: Option<String>,
+            #[serde(default)]
+            hops: Vec<RawHop>,
+        }
+
         let stage = task
             .pointer("/artifact/data")
             .filter(|d| d.get("hops").is_some() || d.get("on").is_some())
-            .cloned()
-            .or_else(|| task.get("hops").map(|_| task.clone()))
-            .unwrap_or_else(|| task.clone());
-        let hops: Vec<Hop> = stage
-            .get("hops")
-            .and_then(|v| v.as_array())
+            .unwrap_or(task);
+        let raw: RawStage = serde_json::from_value(stage.clone()).unwrap_or_default();
+        let hops: Vec<Hop> = raw
+            .hops
             .into_iter()
-            .flatten()
             .map(|h| Hop {
-                hop_id: h.get("id").and_then(|v| v.as_str()).unwrap_or("").into(),
-                skill: h.get("skill").and_then(|v| v.as_str()).unwrap_or("").into(),
-                target_agent: h
-                    .get("target_agent")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .into(),
-                status: HopStatus::parse(h.get("status").and_then(|v| v.as_str()).unwrap_or("")),
-                artifact: h.get("result").cloned().unwrap_or(Value::Null),
+                hop_id: h.id,
+                skill: h.skill,
+                target_agent: h.target_agent,
+                status: HopStatus::parse(&h.status),
+                artifact: h.result,
             })
             .collect();
         Self {
-            on: stage.get("on").and_then(|v| v.as_str()).map(str::to_string),
-            next: stage
-                .get("next")
-                .and_then(|v| v.as_str())
-                .map(str::to_string),
+            on: raw.on,
+            next: raw.next,
             dry_run,
-            awaiting_human: stage
-                .get("awaiting_human")
-                .and_then(|v| v.as_str())
-                .map(str::to_string),
+            awaiting_human: raw.awaiting_human,
             ok: hops.iter().all(|h| !h.status.is_error()),
             hops,
         }
@@ -412,5 +429,29 @@ mod tests {
         assert_eq!(d["fleetId"], "ProcureIQ");
         assert_eq!(d["company"], "ProcureIQ");
         assert_eq!(d["purpose"], "Override");
+    }
+
+    #[test]
+    fn sequence_stage_from_nested_artifact_data() {
+        let task = json!({
+            "artifact": {
+                "data": {
+                    "on": "contract.pipeline.draft",
+                    "next": "contract.pipeline.negotiate",
+                    "awaiting_human": "human.review_drafts",
+                    "hops": [
+                        {"id": "1", "skill": "contract.draft", "target_agent": "legal", "status": "ok", "result": {"doc": "v1"}}
+                    ]
+                }
+            }
+        });
+        let stage = SequenceStageResult::from_task(&task, false);
+        assert!(stage.ok);
+        assert_eq!(stage.on.as_deref(), Some("contract.pipeline.draft"));
+        assert_eq!(stage.next.as_deref(), Some("contract.pipeline.negotiate"));
+        assert_eq!(stage.awaiting_human.as_deref(), Some("human.review_drafts"));
+        assert_eq!(stage.hops.len(), 1);
+        assert_eq!(stage.hops[0].skill, "contract.draft");
+        assert_eq!(stage.hops[0].artifact, json!({"doc": "v1"}));
     }
 }

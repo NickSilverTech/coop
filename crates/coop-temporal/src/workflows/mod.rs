@@ -15,9 +15,9 @@ use temporalio_sdk::{
 
 use crate::activities::CoopActivities;
 use crate::domain::{
-    ContractPipelineInput, ContractPipelineResult, Fleet, GateCommand, GateStrategy, Hop,
-    InvokeSkillArgs, PipelineStatus, RunSequenceArgs, SequenceStageResult, CONTRACT_PIPELINE_DRAFT,
-    GATE_TIMEOUT, REVIEW_DRAFTS,
+    ContractPipelineInput, ContractPipelineResult, Fleet, GateCommand, GateDecisionKind,
+    GateStrategy, Hop, InvokeSkillArgs, PipelineStatus, RunSequenceArgs, SequenceStageResult,
+    CONTRACT_PIPELINE_DRAFT, GATE_TIMEOUT, REVIEW_DRAFTS,
 };
 
 const AGENTS_HTTP_TARGET: &str = "agents-http";
@@ -85,6 +85,35 @@ pub(super) async fn await_signal<W, T>(
         None
     } else {
         ctx.state_mut(take_signal)
+    }
+}
+
+/// Wait for an authorized `Approve` / `Reject` gate signal (ignoring `Changes` and unauthorized actors).
+/// Clears `pending_gate` before returning. Preserves exact timer + wait_condition order for replay safety.
+pub(super) async fn await_authorized_gate<W>(
+    ctx: &mut WorkflowContext<W>,
+    fleet: &Fleet,
+    timeout: Duration,
+    has_gate: impl Fn(&W) -> bool,
+    take_gate: impl Fn(&mut W) -> Option<GateCommand>,
+    clear_pending: impl FnOnce(&mut W),
+) -> (PipelineStatus, Option<GateCommand>) {
+    loop {
+        let Some(gate) = await_signal(ctx, timeout, &has_gate, &take_gate).await else {
+            ctx.state_mut(clear_pending);
+            return (PipelineStatus::TimedOut, None);
+        };
+        let gate = gate.normalize();
+        if !fleet.allows_member(&gate.actor) {
+            continue;
+        }
+        let status = match gate.decision {
+            GateDecisionKind::Approve => PipelineStatus::Completed,
+            GateDecisionKind::Reject => PipelineStatus::Rejected,
+            GateDecisionKind::Changes => continue,
+        };
+        ctx.state_mut(clear_pending);
+        return (status, Some(gate));
     }
 }
 
