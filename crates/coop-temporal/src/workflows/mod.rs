@@ -1,6 +1,9 @@
 //! Temporal process manager — executes ContractPipeline **Saga** skeleton.
 //! Decisions: `saga` + `domain` (Strategy / State / Command).
 
+pub mod onboard;
+pub mod prepilot;
+
 use std::time::Duration;
 
 use temporalio_macros::{workflow, workflow_methods};
@@ -11,9 +14,32 @@ use temporalio_sdk::{
 use crate::activities::CoopActivities;
 use crate::domain::{
     ContractPipelineInput, ContractPipelineResult, Fleet, GateCommand, Hop, RunSequenceArgs,
-    GATE_TIMEOUT, REVIEW_DRAFTS,
+    SequenceStageResult, GATE_TIMEOUT, REVIEW_DRAFTS,
 };
 use crate::saga::{self, SagaStep, StageFork};
+
+async fn run_stage(
+    ctx: &mut WorkflowContext<ContractPipeline>,
+    input: &ContractPipelineInput,
+    on: &str,
+    data: &serde_json::Value,
+    attempt: u32,
+    review_comment: Option<String>,
+    opts: &ActivityOptions,
+) -> Result<SequenceStageResult, temporalio_sdk::ActivityExecutionError> {
+    ctx.execute_activity(
+        CoopActivities::run_sequence_stage,
+        RunSequenceArgs {
+            on: on.into(),
+            data: data.clone(),
+            dry_run: false,
+            review_comment,
+            idempotency_key: Some(input.stage_idempotency_key(on, attempt)),
+        },
+        opts.clone(),
+    )
+    .await
+}
 
 /// Shared activity options (timeouts). Non-retryable kinds are set in [`crate::error::Error`].
 pub fn activity_opts() -> ActivityOptions {
@@ -72,19 +98,7 @@ impl ContractPipeline {
         let mut stage_attempt: u32 = 0;
 
         // 2. Draft stage hops (Coop template)
-        let stage = ctx
-            .execute_activity(
-                CoopActivities::run_sequence_stage,
-                RunSequenceArgs {
-                    on: on.into(),
-                    data: data.clone(),
-                    dry_run: false,
-                    review_comment: None,
-                    idempotency_key: Some(input.stage_idempotency_key(on, stage_attempt)),
-                },
-                opts.clone(),
-            )
-            .await?;
+        let stage = run_stage(ctx, &input, on, &data, stage_attempt, None, &opts).await?;
         hops.extend(stage.hops.clone());
         if matches!(saga::after_stage_hops(&stage), StageFork::Abort) {
             return Ok(saga::abort_stage(&input, hops));
@@ -121,21 +135,9 @@ impl ContractPipeline {
                     changes_used = true;
                     hops = h;
                     stage_attempt += 1;
-                    let redo = ctx
-                        .execute_activity(
-                            CoopActivities::run_sequence_stage,
-                            RunSequenceArgs {
-                                on: on.into(),
-                                data: data.clone(),
-                                dry_run: false,
-                                review_comment: Some(comment),
-                                idempotency_key: Some(
-                                    input.stage_idempotency_key(on, stage_attempt),
-                                ),
-                            },
-                            opts.clone(),
-                        )
-                        .await?;
+                    let redo =
+                        run_stage(ctx, &input, on, &data, stage_attempt, Some(comment), &opts)
+                            .await?;
                     if matches!(saga::after_stage_hops(&redo), StageFork::Abort) {
                         hops.extend(redo.hops);
                         ctx.state_mut(|s| s.pending_gate = None);

@@ -10,12 +10,12 @@ use temporalio_sdk::{
     ChildWorkflowOptions, SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult,
 };
 
+use super::activity_opts;
+use super::onboard::{TenantOnboarding, TenantOnboardingInput, TenantOnboardingResult};
 use crate::activities::CoopActivities;
 use crate::domain::{
     Fleet, GateCommand, GateDecisionKind, InvokeSkillArgs, PipelineStatus, GATE_TIMEOUT,
 };
-use crate::onboard::{TenantOnboarding, TenantOnboardingInput, TenantOnboardingResult};
-use crate::workflows::activity_opts;
 
 /// Fallback only when Lindle `prepilot.plan` is unavailable.
 const FALLBACK_REVIEW_GATE: &str = "prepilot.review";

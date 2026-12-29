@@ -5,11 +5,11 @@ use serde_json::{json, Value};
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult};
 
+use super::{activity_opts, provision_activity_opts};
 use crate::activities::CoopActivities;
 use crate::domain::{
     Fleet, GateCommand, GateDecisionKind, InvokeSkillArgs, PipelineStatus, GATE_TIMEOUT,
 };
-use crate::workflows::{activity_opts, provision_activity_opts};
 
 pub const REVIEW_TENANT: &str = "onboard.review_tenant";
 pub const ONBOARDING_PROVISION: &str = "onboarding.provision";

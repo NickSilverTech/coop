@@ -1,6 +1,8 @@
 //! Adapter — Coop HTTP (`/fleets`, `/a2a`) behind [`CoopGateway`].
 
+use reqwest::{Client, RequestBuilder};
 use serde_json::{json, Value};
+use std::time::Duration;
 
 use crate::domain::{Fleet, InvokeSkillArgs, RunSequenceArgs, SequenceStageResult};
 use crate::error::{Error, Result};
@@ -8,7 +10,7 @@ use crate::ports::CoopGateway;
 
 #[derive(Clone)]
 pub struct CoopHttpAdapter {
-    http: reqwest::Client,
+    http: Client,
     base_url: String,
     api_key: String,
     dry_run: bool,
@@ -23,8 +25,12 @@ impl CoopHttpAdapter {
                 .as_str(),
             "1" | "true" | "yes"
         );
+        let http = Client::builder()
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap_or_else(|_| Client::new());
         Self {
-            http: reqwest::Client::new(),
+            http,
             base_url: std::env::var("COOP_BASE_URL")
                 .unwrap_or_else(|_| "http://127.0.0.1:7090".into())
                 .trim_end_matches('/')
@@ -34,11 +40,13 @@ impl CoopHttpAdapter {
         }
     }
 
+    fn authed(&self, req: RequestBuilder) -> RequestBuilder {
+        req.header("Authorization", format!("Bearer {}", self.api_key))
+    }
+
     async fn a2a_send(&self, skill: &str, target_agent: &str, data: Value) -> Result<Value> {
         let res: Value = self
-            .http
-            .post(format!("{}/a2a", self.base_url))
-            .header("Authorization", format!("Bearer {}", self.api_key))
+            .authed(self.http.post(format!("{}/a2a", self.base_url)))
             .json(&json!({
                 "jsonrpc": "2.0",
                 "id": uuid::Uuid::new_v4().to_string(),
@@ -80,9 +88,10 @@ impl CoopGateway for CoopHttpAdapter {
 
     async fn load_fleet(&self, fleet_id: &str) -> Result<Fleet> {
         let res = self
-            .http
-            .get(format!("{}/fleets/{fleet_id}", self.base_url))
-            .header("Authorization", format!("Bearer {}", self.api_key))
+            .authed(
+                self.http
+                    .get(format!("{}/fleets/{fleet_id}", self.base_url)),
+            )
             .send()
             .await?
             .error_for_status()?;

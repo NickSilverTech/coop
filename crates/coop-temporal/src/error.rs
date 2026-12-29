@@ -70,16 +70,11 @@ impl Error {
     /// Map to Temporal activity failure (retry policy lives here, not in each activity).
     pub fn into_activity_error(self) -> ActivityError {
         let type_name = self.type_name().to_string();
-        let failure = if self.is_retryable() {
-            ApplicationFailure::builder(self)
-                .type_name(type_name)
-                .build()
-        } else {
-            ApplicationFailure::builder(self)
-                .type_name(type_name)
-                .non_retryable(true)
-                .build()
-        };
+        let non_retryable = !self.is_retryable();
+        let failure = ApplicationFailure::builder(self)
+            .type_name(type_name)
+            .non_retryable(non_retryable)
+            .build();
         ActivityError::application(failure)
     }
 }
