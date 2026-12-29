@@ -1,5 +1,5 @@
 //! Temporal process manager — executes ContractPipeline **Saga** skeleton.
-//! Decisions: `saga` + `domain` (Strategy / State / Command).
+//! Decisions live here and in `domain` (Strategy / Command).
 
 pub mod onboard;
 pub mod prepilot;
@@ -13,10 +13,10 @@ use temporalio_sdk::{
 
 use crate::activities::CoopActivities;
 use crate::domain::{
-    ContractPipelineInput, ContractPipelineResult, Fleet, GateCommand, Hop, RunSequenceArgs,
-    SequenceStageResult, GATE_TIMEOUT, REVIEW_DRAFTS,
+    ContractPipelineInput, ContractPipelineResult, Fleet, GateCommand, GateStrategy, Hop,
+    PipelineStatus, RunSequenceArgs, SequenceStageResult, CONTRACT_PIPELINE_DRAFT, GATE_TIMEOUT,
+    REVIEW_DRAFTS,
 };
-use crate::saga::{self, SagaStep, StageFork};
 
 async fn run_stage(
     ctx: &mut WorkflowContext<ContractPipeline>,
@@ -80,8 +80,7 @@ impl ContractPipeline {
     pub async fn run(ctx: &mut WorkflowContext<Self>) -> WorkflowResult<ContractPipelineResult> {
         let input = ctx.state(|s| s.input.clone());
         let opts = activity_opts();
-        let phase = saga::draft_phase();
-        let on = phase.sequence_on();
+        let on = CONTRACT_PIPELINE_DRAFT;
 
         // 1. Fleet aggregate
         let fleet = ctx
@@ -99,9 +98,9 @@ impl ContractPipeline {
 
         // 2. Draft stage hops (Coop template)
         let stage = run_stage(ctx, &input, on, &data, stage_attempt, None, &opts).await?;
-        hops.extend(stage.hops.clone());
-        if matches!(saga::after_stage_hops(&stage), StageFork::Abort) {
-            return Ok(saga::abort_stage(&input, hops));
+        hops.extend(stage.hops);
+        if !stage.ok {
+            return Ok(input.result(PipelineStatus::Rejected, hops, None, None));
         }
         let mut stage_next = stage.next;
 
@@ -115,42 +114,38 @@ impl ContractPipeline {
             };
             if timed_out {
                 ctx.state_mut(|s| s.pending_gate = None);
-                return Ok(saga::timeout_stage(&input, hops));
+                return Ok(input.result(PipelineStatus::TimedOut, hops, None, None));
             }
             let Some(gate) = ctx.state_mut(|s| s.gate.take()) else {
                 continue;
             };
 
-            let strategy = gate.strategy(&fleet, stage_next.clone());
-            match saga::after_gate(&input, hops, gate, strategy) {
-                SagaStep::Done(result) => {
+            match gate.strategy(&fleet, stage_next.clone()) {
+                GateStrategy::Complete { next } => {
                     ctx.state_mut(|s| s.pending_gate = None);
-                    return Ok(result);
+                    return Ok(input.result(PipelineStatus::Completed, hops, Some(gate), next));
                 }
-                SagaStep::RedoDraft {
-                    comment,
-                    hops: h,
-                    gate: _,
-                } if !changes_used => {
+                GateStrategy::Reject | GateStrategy::Unauthorized => {
+                    ctx.state_mut(|s| s.pending_gate = None);
+                    return Ok(input.result(PipelineStatus::Rejected, hops, Some(gate), None));
+                }
+                GateStrategy::RedoDraft { comment } if !changes_used => {
                     changes_used = true;
-                    hops = h;
                     stage_attempt += 1;
                     let redo =
                         run_stage(ctx, &input, on, &data, stage_attempt, Some(comment), &opts)
                             .await?;
-                    if matches!(saga::after_stage_hops(&redo), StageFork::Abort) {
-                        hops.extend(redo.hops);
-                        ctx.state_mut(|s| s.pending_gate = None);
-                        return Ok(saga::abort_stage(&input, hops));
-                    }
                     hops.extend(redo.hops);
+                    if !redo.ok {
+                        ctx.state_mut(|s| s.pending_gate = None);
+                        return Ok(input.result(PipelineStatus::Rejected, hops, None, None));
+                    }
                     stage_next = redo.next.or(stage_next);
-                    // Keep pending_gate = REVIEW_DRAFTS for the second wait.
                 }
-                SagaStep::RedoDraft { hops: h, gate, .. } => {
+                GateStrategy::RedoDraft { .. } => {
                     // Second changes → reject (v1)
                     ctx.state_mut(|s| s.pending_gate = None);
-                    return Ok(saga::reject_gate(&input, h, gate));
+                    return Ok(input.result(PipelineStatus::Rejected, hops, Some(gate), None));
                 }
             }
         }

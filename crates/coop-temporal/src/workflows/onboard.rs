@@ -53,6 +53,25 @@ impl TenantOnboardingInput {
         m.insert("fleetId".into(), json!(&self.fleet_id));
         Value::Object(m)
     }
+
+    fn result(
+        &self,
+        status: PipelineStatus,
+        tenant_id: Option<String>,
+        seed_summary: Option<Value>,
+        gate: Option<GateCommand>,
+    ) -> TenantOnboardingResult {
+        TenantOnboardingResult {
+            workflow_id: self.workflow_id(),
+            fleet_id: self.fleet_id.clone(),
+            run_key: self.run_key.clone(),
+            status,
+            tenant_id,
+            seed_tier: self.seed_tier.clone(),
+            seed_summary,
+            gate,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,29 +161,11 @@ impl TenantOnboarding {
             || provision.get("error").is_some()
             || (seed_summary.is_none() && !status_str.eq_ignore_ascii_case("ok"));
         if provision_failed {
-            return Ok(TenantOnboardingResult {
-                workflow_id: input.workflow_id(),
-                fleet_id: input.fleet_id.clone(),
-                run_key: input.run_key.clone(),
-                status: PipelineStatus::Rejected,
-                tenant_id,
-                seed_tier: input.seed_tier.clone(),
-                seed_summary: Some(provision),
-                gate: None,
-            });
+            return Ok(input.result(PipelineStatus::Rejected, tenant_id, Some(provision), None));
         }
 
         if input.auto_approve {
-            return Ok(TenantOnboardingResult {
-                workflow_id: input.workflow_id(),
-                fleet_id: input.fleet_id,
-                run_key: input.run_key,
-                status: PipelineStatus::Completed,
-                tenant_id,
-                seed_tier: input.seed_tier,
-                seed_summary,
-                gate: None,
-            });
+            return Ok(input.result(PipelineStatus::Completed, tenant_id, seed_summary, None));
         }
 
         ctx.state_mut(|s| s.pending_gate = Some(REVIEW_TENANT.into()));
@@ -175,16 +176,7 @@ impl TenantOnboarding {
             };
             if timed_out {
                 ctx.state_mut(|s| s.pending_gate = None);
-                return Ok(TenantOnboardingResult {
-                    workflow_id: input.workflow_id(),
-                    fleet_id: input.fleet_id,
-                    run_key: input.run_key,
-                    status: PipelineStatus::TimedOut,
-                    tenant_id,
-                    seed_tier: input.seed_tier,
-                    seed_summary,
-                    gate: None,
-                });
+                return Ok(input.result(PipelineStatus::TimedOut, tenant_id, seed_summary, None));
             }
             let Some(gate) = ctx.state_mut(|s| s.gate.take()) else {
                 continue;
@@ -193,38 +185,14 @@ impl TenantOnboarding {
             if !fleet.allows_member(&gate.actor) {
                 continue;
             }
-            match gate.decision {
-                GateDecisionKind::Approve => {
-                    ctx.state_mut(|s| s.pending_gate = None);
-                    return Ok(TenantOnboardingResult {
-                        workflow_id: input.workflow_id(),
-                        fleet_id: input.fleet_id,
-                        run_key: input.run_key,
-                        status: PipelineStatus::Completed,
-                        tenant_id,
-                        seed_tier: input.seed_tier,
-                        seed_summary,
-                        gate: Some(gate),
-                    });
-                }
-                GateDecisionKind::Reject => {
-                    ctx.state_mut(|s| s.pending_gate = None);
-                    return Ok(TenantOnboardingResult {
-                        workflow_id: input.workflow_id(),
-                        fleet_id: input.fleet_id,
-                        run_key: input.run_key,
-                        status: PipelineStatus::Rejected,
-                        tenant_id,
-                        seed_tier: input.seed_tier,
-                        seed_summary,
-                        gate: Some(gate),
-                    });
-                }
-                GateDecisionKind::Changes => {
-                    // MVP: stay waiting for a later approve/reject signal.
-                    continue;
-                }
-            }
+            let status = match gate.decision {
+                GateDecisionKind::Approve => PipelineStatus::Completed,
+                GateDecisionKind::Reject => PipelineStatus::Rejected,
+                // MVP: stay waiting for a later approve/reject signal.
+                GateDecisionKind::Changes => continue,
+            };
+            ctx.state_mut(|s| s.pending_gate = None);
+            return Ok(input.result(status, tenant_id, seed_summary, Some(gate)));
         }
     }
 

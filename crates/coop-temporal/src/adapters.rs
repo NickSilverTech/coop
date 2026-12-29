@@ -1,12 +1,27 @@
-//! Adapter — Coop HTTP (`/fleets`, `/a2a`) behind [`CoopGateway`].
+//! Outbound port & HTTP adapter for Coop (`/fleets`, `/a2a`).
 
 use reqwest::{Client, RequestBuilder};
 use serde_json::{json, Value};
+use std::future::Future;
 use std::time::Duration;
 
 use crate::domain::{Fleet, InvokeSkillArgs, RunSequenceArgs, SequenceStageResult};
 use crate::error::{Error, Result};
-use crate::ports::CoopGateway;
+
+/// Port — workflows/activities depend on this interface, not on HTTP details.
+pub trait CoopGateway: Send + Sync {
+    fn base_url(&self) -> &str;
+    fn dry_run(&self) -> bool;
+
+    fn load_fleet(&self, fleet_id: &str) -> impl Future<Output = Result<Fleet>> + Send;
+
+    fn run_sequence(
+        &self,
+        args: RunSequenceArgs,
+    ) -> impl Future<Output = Result<SequenceStageResult>> + Send;
+
+    fn invoke_skill(&self, args: InvokeSkillArgs) -> impl Future<Output = Result<Value>> + Send;
+}
 
 #[derive(Clone)]
 pub struct CoopHttpAdapter {
@@ -18,13 +33,6 @@ pub struct CoopHttpAdapter {
 
 impl CoopHttpAdapter {
     pub fn from_env() -> Self {
-        let dry_run = matches!(
-            std::env::var("COOP_DRY_RUN")
-                .unwrap_or_default()
-                .to_ascii_lowercase()
-                .as_str(),
-            "1" | "true" | "yes"
-        );
         let http = Client::builder()
             .timeout(Duration::from_secs(30))
             .build()
@@ -36,7 +44,7 @@ impl CoopHttpAdapter {
                 .trim_end_matches('/')
                 .into(),
             api_key: std::env::var("COOP_API_KEY").unwrap_or_else(|_| "gateway-service-key".into()),
-            dry_run,
+            dry_run: crate::env_flag("COOP_DRY_RUN"),
         }
     }
 

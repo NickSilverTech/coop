@@ -51,6 +51,28 @@ impl PrePilotAnalysisInput {
     pub fn workflow_id(&self) -> String {
         format!("proc:{}:prepilot:{}", self.fleet_id, self.run_key)
     }
+
+    fn result(
+        &self,
+        status: PipelineStatus,
+        conclusion: Option<Value>,
+        answer_pack: Value,
+        onboard: Option<TenantOnboardingResult>,
+        gate: Option<GateCommand>,
+        plan: Option<Value>,
+    ) -> PrePilotAnalysisResult {
+        PrePilotAnalysisResult {
+            workflow_id: self.workflow_id(),
+            fleet_id: self.fleet_id.clone(),
+            run_key: self.run_key.clone(),
+            status,
+            conclusion,
+            answer_pack,
+            onboard,
+            gate,
+            plan,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -225,17 +247,14 @@ impl PrePilotAnalysis {
             };
             if timed_out {
                 ctx.state_mut(|s| s.pending_gate = None);
-                return Ok(PrePilotAnalysisResult {
-                    workflow_id: input.workflow_id(),
-                    fleet_id: input.fleet_id,
-                    run_key: input.run_key,
-                    status: PipelineStatus::TimedOut,
-                    conclusion: Some(conclusion),
-                    answer_pack: ctx.state(|s| s.answer_pack.clone()),
-                    onboard: None,
-                    gate: None,
-                    plan: Some(plan),
-                });
+                return Ok(input.result(
+                    PipelineStatus::TimedOut,
+                    Some(conclusion),
+                    ctx.state(|s| s.answer_pack.clone()),
+                    None,
+                    None,
+                    Some(plan),
+                ));
             }
             let Some(gate) = ctx.state_mut(|s| s.gate.take()) else {
                 continue;
@@ -251,21 +270,16 @@ impl PrePilotAnalysis {
                 }
                 GateDecisionKind::Reject => {
                     ctx.state_mut(|s| s.pending_gate = None);
-                    return Ok(PrePilotAnalysisResult {
-                        workflow_id: input.workflow_id(),
-                        fleet_id: input.fleet_id,
-                        run_key: input.run_key,
-                        status: PipelineStatus::Rejected,
-                        conclusion: Some(conclusion),
-                        answer_pack: ctx.state(|s| s.answer_pack.clone()),
-                        onboard: None,
-                        gate: Some(gate),
-                        plan: Some(plan),
-                    });
+                    return Ok(input.result(
+                        PipelineStatus::Rejected,
+                        Some(conclusion),
+                        ctx.state(|s| s.answer_pack.clone()),
+                        None,
+                        Some(gate),
+                        Some(plan),
+                    ));
                 }
-                GateDecisionKind::Changes => {
-                    continue;
-                }
+                GateDecisionKind::Changes => continue,
             }
         }
     }
@@ -338,21 +352,14 @@ async fn start_onboard_child(
         )
         .await?;
     let onboard = started.result().await?;
-    Ok(PrePilotAnalysisResult {
-        workflow_id: input.workflow_id(),
-        fleet_id: input.fleet_id.clone(),
-        run_key: input.run_key.clone(),
-        status: match onboard.status {
-            PipelineStatus::Completed => PipelineStatus::Completed,
-            PipelineStatus::Rejected => PipelineStatus::Rejected,
-            PipelineStatus::TimedOut => PipelineStatus::TimedOut,
-        },
-        conclusion: Some(conclusion),
+    Ok(input.result(
+        onboard.status.clone(),
+        Some(conclusion),
         answer_pack,
-        onboard: Some(onboard),
+        Some(onboard),
         gate,
-        plan: Some(plan),
-    })
+        Some(plan),
+    ))
 }
 
 fn resolve_plan(plan: &Value, question_sets: &[String]) -> (Vec<CollectPhase>, String, String) {
@@ -437,17 +444,14 @@ async fn wait_answers(
         };
         if timed_out {
             ctx.state_mut(|s| s.pending_gate = None);
-            return Ok(Some(PrePilotAnalysisResult {
-                workflow_id: input.workflow_id(),
-                fleet_id: input.fleet_id,
-                run_key: input.run_key,
-                status: PipelineStatus::TimedOut,
-                conclusion: None,
-                answer_pack: ctx.state(|s| s.answer_pack.clone()),
-                onboard: None,
-                gate: None,
-                plan: None,
-            }));
+            return Ok(Some(input.result(
+                PipelineStatus::TimedOut,
+                None,
+                ctx.state(|s| s.answer_pack.clone()),
+                None,
+                None,
+                None,
+            )));
         }
         let Some(batch) = ctx.state_mut(|s| s.answers.take()) else {
             continue;
@@ -474,16 +478,13 @@ fn merge_answers(pack: &mut Value, incoming: &Value) {
         Value::Object(src) => {
             // Nested section objects (report/interview) merge one level deep.
             for (k, v) in src {
-                if let (Some(Value::Object(existing)), Value::Object(add)) =
-                    (dst.get(k).cloned(), v)
-                {
-                    let mut merged = existing;
-                    for (ik, iv) in add {
-                        merged.insert(ik.clone(), iv.clone());
+                match (dst.get_mut(k), v) {
+                    (Some(Value::Object(existing)), Value::Object(add)) => {
+                        existing.extend(add.clone());
                     }
-                    dst.insert(k.clone(), Value::Object(merged));
-                } else {
-                    dst.insert(k.clone(), v.clone());
+                    _ => {
+                        dst.insert(k.clone(), v.clone());
+                    }
                 }
             }
         }

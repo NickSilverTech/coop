@@ -14,33 +14,31 @@ Temporal worker and durable workflow crate (Process BC) — owns `ContractPipeli
                             │
                             ▼
 ┌──────────────────────────────────────────────────────────┐
-│ Workflows & Saga (src/workflows/, src/saga.rs)           │
-│  • workflows/mod.rs       ContractPipeline + run_stage() │
-│  • workflows/onboard.rs   TenantOnboarding               │
-│  • workflows/prepilot.rs  PrePilotAnalysis               │
-│  • saga.rs                Pure stage/gate transitions    │
+│ Workflows (src/workflows/)                               │
+│  • mod.rs       ContractPipeline + run_stage() + opts    │
+│  • onboard.rs   TenantOnboarding                         │
+│  • prepilot.rs  PrePilotAnalysis                         │
 └───────────────────────────┬──────────────────────────────┘
                             │
                             ▼
 ┌──────────────────────────────────────────────────────────┐
-│ Domain & Ports (src/domain.rs, src/ports.rs, src/error.rs)
+│ Domain & Errors (src/domain.rs, src/error.rs)            │
 │  • domain.rs   Fleet, GateCommand, GateStrategy, inputs  │
-│  • ports.rs    CoopGateway trait (transport-agnostic)    │
 │  • error.rs    Unified Error + retryable/non-retryable   │
 └───────────────────────────┬──────────────────────────────┘
                             │
                             ▼
 ┌──────────────────────────────────────────────────────────┐
-│ Infrastructure (src/activities.rs, adapters.rs, connect.rs)
+│ Infrastructure (src/activities.rs, adapters.rs, lib.rs)  │
 │  • activities.rs  CoopActivities (Temporal Mediator)     │
-│  • adapters.rs    CoopHttpAdapter (30s timeout, authed)  │
-│  • connect.rs     Temporal SDK envconfig client          │
+│  • adapters.rs    CoopGateway port + CoopHttpAdapter     │
+│  • lib.rs         connect(), env_flag(), public exports  │
 └──────────────────────────────────────────────────────────┘
 ```
 
 ## Design Patterns Used
-- **Port & Adapter:** `CoopGateway` trait (`ports.rs`) implemented by `CoopHttpAdapter` (`adapters.rs`).
+- **Port & Adapter:** `CoopGateway` trait and `CoopHttpAdapter` live together in `adapters.rs`.
 - **Mediator:** `CoopActivities` bridges Temporal workflow execution to `CoopGateway` calls.
-- **Template Method / Saga:** `workflows/mod.rs` (`run_stage`) + `saga.rs` fix the draft → gate → complete/reject/redo skeleton.
+- **Template Method / Saga:** `workflows/mod.rs` (`run_stage`) fixes the draft → gate → complete/reject/redo skeleton directly without an extra wrapper module.
 - **Strategy:** `GateCommand::strategy()` maps human gate decisions to `GateStrategy` transitions.
 - **Recipe Re-exports:** Shared hop recipes are re-exported directly from `coop-recipes` in `lib.rs`.

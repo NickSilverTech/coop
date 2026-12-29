@@ -131,17 +131,6 @@ impl ContractPipelineInput {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PipelinePhase {
-    Draft,
-}
-
-impl PipelinePhase {
-    pub fn sequence_on(self) -> &'static str {
-        CONTRACT_PIPELINE_DRAFT
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PipelineStatus {
@@ -264,8 +253,6 @@ pub struct Fleet {
     pub members: Vec<String>,
     pub systems: Vec<String>,
 }
-
-pub type FleetSnapshot = Fleet;
 
 impl Fleet {
     pub fn from_json(fleet_id: &str, body: &Value) -> crate::error::Result<Self> {

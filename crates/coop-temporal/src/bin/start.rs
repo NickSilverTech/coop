@@ -23,7 +23,7 @@ struct Args {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // PLAN_AUTH_TRUST: Process must not bypass Hub policy.
-    if !direct_temporal_allowed() {
+    if !coop_temporal::env_flag("COOP_ALLOW_DIRECT_TEMPORAL") {
         anyhow::bail!(
             "Direct Temporal start is disabled. Use POST /fleets/{{id}}/runs on coop-gateway. \
 Set COOP_ALLOW_DIRECT_TEMPORAL=1 only for break-glass lab use."
@@ -79,17 +79,4 @@ Set COOP_ALLOW_DIRECT_TEMPORAL=1 only for break-glass lab use."
         println!("{}", serde_json::to_string_pretty(&result)?);
     }
     Ok(())
-}
-
-fn direct_temporal_allowed() -> bool {
-    matches!(
-        std::env::var("COOP_ALLOW_DIRECT_TEMPORAL")
-            .ok()
-            .as_deref()
-            .map(str::trim)
-            .unwrap_or("")
-            .to_ascii_lowercase()
-            .as_str(),
-        "1" | "true" | "yes"
-    )
 }
