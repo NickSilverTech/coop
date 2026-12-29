@@ -1,12 +1,7 @@
 module "apis" {
   source     = "./modules/project_apis"
   project_id = var.project_id
-  services = [
-    "run.googleapis.com",
-    "artifactregistry.googleapis.com",
-    "secretmanager.googleapis.com",
-    "iam.googleapis.com",
-  ]
+  services = var.enabled_apis
 }
 
 module "registry" {
