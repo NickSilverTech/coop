@@ -3,21 +3,23 @@
 //! Call sites return [`Result`]; activities use [`.or_activity()`](IntoActivityResult)
 //! so retryable vs permanent is decided here, not per function.
 
-use std::fmt;
-
 use temporalio_sdk::activities::ActivityError;
 use temporalio_sdk::ApplicationFailure;
 
 /// Process / Coop integration failure.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// Invalid or incomplete fleet roster (permanent).
+    #[error("fleet `{fleet_id}`: {message}")]
     Fleet { fleet_id: String, message: String },
     /// HTTP transport or non-2xx from Coop.
-    Http(reqwest::Error),
+    #[error("coop http: {0}")]
+    Http(#[from] reqwest::Error),
     /// JSON-RPC `error` from Coop `/a2a`.
+    #[error("coop a2a `{skill}`: {message}")]
     A2a { skill: String, message: String },
     /// Sequence returned hop `status: error` (usually transient upstream).
+    #[error("sequence hop error(s): {details}")]
     Hop { details: String },
 }
 
@@ -90,32 +92,6 @@ impl<T> IntoActivityResult<T> for Result<T> {
     }
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Fleet { fleet_id, message } => write!(f, "fleet `{fleet_id}`: {message}"),
-            Self::Http(e) => write!(f, "coop http: {e}"),
-            Self::A2a { skill, message } => write!(f, "coop a2a `{skill}`: {message}"),
-            Self::Hop { details } => write!(f, "sequence hop error(s): {details}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Http(e) => Some(e),
-            _ => None,
-        }
-    }
-}
-
-impl From<reqwest::Error> for Error {
-    fn from(value: reqwest::Error) -> Self {
-        Self::Http(value)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,5 +101,20 @@ mod tests {
         assert!(!Error::fleet("x", "bad").is_retryable());
         assert!(Error::hop("contract.draft:2").is_retryable());
         assert!(Error::a2a("procurement.sequence", "upstream").is_retryable());
+    }
+
+    #[test]
+    fn error_display_and_type_names() {
+        let fleet = Error::fleet("f1", "has no members");
+        assert_eq!(fleet.to_string(), "fleet `f1`: has no members");
+        assert_eq!(fleet.type_name(), "FleetError");
+
+        let a2a = Error::a2a("prepilot.plan", "timeout");
+        assert_eq!(a2a.to_string(), "coop a2a `prepilot.plan`: timeout");
+        assert_eq!(a2a.type_name(), "A2aError");
+
+        let hop = Error::hop("draft:1");
+        assert_eq!(hop.to_string(), "sequence hop error(s): draft:1");
+        assert_eq!(hop.type_name(), "HopError");
     }
 }

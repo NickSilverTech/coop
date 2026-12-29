@@ -6,27 +6,97 @@ pub mod prepilot;
 
 use std::time::Duration;
 
+use serde_json::Value;
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{
-    ActivityOptions, SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult,
+    ActivityExecutionError, ActivityOptions, SyncWorkflowContext, WorkflowContext,
+    WorkflowContextView, WorkflowResult,
 };
 
 use crate::activities::CoopActivities;
 use crate::domain::{
     ContractPipelineInput, ContractPipelineResult, Fleet, GateCommand, GateStrategy, Hop,
-    PipelineStatus, RunSequenceArgs, SequenceStageResult, CONTRACT_PIPELINE_DRAFT, GATE_TIMEOUT,
-    REVIEW_DRAFTS,
+    InvokeSkillArgs, PipelineStatus, RunSequenceArgs, SequenceStageResult, CONTRACT_PIPELINE_DRAFT,
+    GATE_TIMEOUT, REVIEW_DRAFTS,
 };
+
+const AGENTS_HTTP_TARGET: &str = "agents-http";
+
+fn activity_opts_with(start_to_close_secs: u64, heartbeat_secs: u64) -> ActivityOptions {
+    ActivityOptions::with_start_to_close_timeout(Duration::from_secs(start_to_close_secs))
+        .heartbeat_timeout(Duration::from_secs(heartbeat_secs))
+        .build()
+}
+
+/// Shared activity options (timeouts). Non-retryable kinds are set in [`crate::error::Error`].
+pub fn activity_opts() -> ActivityOptions {
+    activity_opts_with(180, 30)
+}
+
+/// Onboard seed can take minutes (Neo4j graph + pilot users).
+pub fn provision_activity_opts() -> ActivityOptions {
+    activity_opts_with(300, 60)
+}
+
+pub(super) async fn load_fleet<W>(
+    ctx: &mut WorkflowContext<W>,
+    fleet_id: &str,
+    opts: &ActivityOptions,
+) -> Result<Fleet, ActivityExecutionError> {
+    ctx.execute_activity(
+        CoopActivities::load_fleet,
+        fleet_id.to_owned(),
+        opts.clone(),
+    )
+    .await
+}
+
+pub(super) async fn invoke_skill<W>(
+    ctx: &mut WorkflowContext<W>,
+    skill: &str,
+    data: Value,
+    opts: ActivityOptions,
+) -> Result<Value, ActivityExecutionError> {
+    ctx.execute_activity(
+        CoopActivities::invoke_skill,
+        InvokeSkillArgs {
+            skill: skill.to_owned(),
+            target_agent: AGENTS_HTTP_TARGET.to_owned(),
+            data,
+        },
+        opts,
+    )
+    .await
+}
+
+/// Wait for a signal predicate or return `None` on timeout.
+/// Preserves the exact `timer` + `wait_condition` command order for replay safety.
+pub(super) async fn await_signal<W, T>(
+    ctx: &mut WorkflowContext<W>,
+    timeout: Duration,
+    has_signal: impl Fn(&W) -> bool,
+    take_signal: impl FnOnce(&mut W) -> Option<T>,
+) -> Option<T> {
+    let timed_out = temporalio_sdk::workflows::select! {
+        _ = ctx.timer(timeout) => true,
+        _ = ctx.wait_condition(has_signal) => false,
+    };
+    if timed_out {
+        None
+    } else {
+        ctx.state_mut(take_signal)
+    }
+}
 
 async fn run_stage(
     ctx: &mut WorkflowContext<ContractPipeline>,
     input: &ContractPipelineInput,
     on: &str,
-    data: &serde_json::Value,
+    data: &Value,
     attempt: u32,
     review_comment: Option<String>,
     opts: &ActivityOptions,
-) -> Result<SequenceStageResult, temporalio_sdk::ActivityExecutionError> {
+) -> Result<SequenceStageResult, ActivityExecutionError> {
     ctx.execute_activity(
         CoopActivities::run_sequence_stage,
         RunSequenceArgs {
@@ -39,20 +109,6 @@ async fn run_stage(
         opts.clone(),
     )
     .await
-}
-
-/// Shared activity options (timeouts). Non-retryable kinds are set in [`crate::error::Error`].
-pub fn activity_opts() -> ActivityOptions {
-    ActivityOptions::with_start_to_close_timeout(Duration::from_secs(180))
-        .heartbeat_timeout(Duration::from_secs(30))
-        .build()
-}
-
-/// Onboard seed can take minutes (Neo4j graph + pilot users).
-pub fn provision_activity_opts() -> ActivityOptions {
-    ActivityOptions::with_start_to_close_timeout(Duration::from_secs(300))
-        .heartbeat_timeout(Duration::from_secs(60))
-        .build()
 }
 
 #[workflow]
@@ -83,13 +139,7 @@ impl ContractPipeline {
         let on = CONTRACT_PIPELINE_DRAFT;
 
         // 1. Fleet aggregate
-        let fleet = ctx
-            .execute_activity(
-                CoopActivities::load_fleet,
-                input.fleet_id.clone(),
-                opts.clone(),
-            )
-            .await?;
+        let fleet = load_fleet(ctx, &input.fleet_id, &opts).await?;
         ctx.state_mut(|s| s.fleet = Some(fleet.clone()));
 
         let mut hops: Vec<Hop> = Vec::new();
@@ -108,16 +158,11 @@ impl ContractPipeline {
         ctx.state_mut(|s| s.pending_gate = Some(REVIEW_DRAFTS.into()));
         let mut changes_used = false;
         loop {
-            let timed_out = temporalio_sdk::workflows::select! {
-                _ = ctx.timer(GATE_TIMEOUT) => true,
-                _ = ctx.wait_condition(|s| s.gate.is_some()) => false,
-            };
-            if timed_out {
+            let Some(gate) =
+                await_signal(ctx, GATE_TIMEOUT, |s| s.gate.is_some(), |s| s.gate.take()).await
+            else {
                 ctx.state_mut(|s| s.pending_gate = None);
                 return Ok(input.result(PipelineStatus::TimedOut, hops, None, None));
-            }
-            let Some(gate) = ctx.state_mut(|s| s.gate.take()) else {
-                continue;
             };
 
             match gate.strategy(&fleet, stage_next.clone()) {

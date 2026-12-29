@@ -5,11 +5,8 @@ use serde_json::{json, Value};
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult};
 
-use super::{activity_opts, provision_activity_opts};
-use crate::activities::CoopActivities;
-use crate::domain::{
-    Fleet, GateCommand, GateDecisionKind, InvokeSkillArgs, PipelineStatus, GATE_TIMEOUT,
-};
+use super::{activity_opts, await_signal, invoke_skill, load_fleet, provision_activity_opts};
+use crate::domain::{Fleet, GateCommand, GateDecisionKind, PipelineStatus, GATE_TIMEOUT};
 
 pub const REVIEW_TENANT: &str = "onboard.review_tenant";
 pub const ONBOARDING_PROVISION: &str = "onboarding.provision";
@@ -115,26 +112,16 @@ impl TenantOnboarding {
         let opts = activity_opts();
         let provision_opts = provision_activity_opts();
 
-        let fleet = ctx
-            .execute_activity(
-                CoopActivities::load_fleet,
-                input.fleet_id.clone(),
-                opts.clone(),
-            )
-            .await?;
+        let fleet = load_fleet(ctx, &input.fleet_id, &opts).await?;
         ctx.state_mut(|s| s.fleet = Some(fleet.clone()));
 
-        let provision = ctx
-            .execute_activity(
-                CoopActivities::invoke_skill,
-                InvokeSkillArgs {
-                    skill: ONBOARDING_PROVISION.into(),
-                    target_agent: "agents-http".into(),
-                    data: input.provision_data(),
-                },
-                provision_opts,
-            )
-            .await?;
+        let provision = invoke_skill(
+            ctx,
+            ONBOARDING_PROVISION,
+            input.provision_data(),
+            provision_opts,
+        )
+        .await?;
 
         let tenant_id = provision
             .get("tenantId")
@@ -170,16 +157,11 @@ impl TenantOnboarding {
 
         ctx.state_mut(|s| s.pending_gate = Some(REVIEW_TENANT.into()));
         loop {
-            let timed_out = temporalio_sdk::workflows::select! {
-                _ = ctx.timer(GATE_TIMEOUT) => true,
-                _ = ctx.wait_condition(|s| s.gate.is_some()) => false,
-            };
-            if timed_out {
+            let Some(gate) =
+                await_signal(ctx, GATE_TIMEOUT, |s| s.gate.is_some(), |s| s.gate.take()).await
+            else {
                 ctx.state_mut(|s| s.pending_gate = None);
                 return Ok(input.result(PipelineStatus::TimedOut, tenant_id, seed_summary, None));
-            }
-            let Some(gate) = ctx.state_mut(|s| s.gate.take()) else {
-                continue;
             };
             let gate = gate.normalize();
             if !fleet.allows_member(&gate.actor) {

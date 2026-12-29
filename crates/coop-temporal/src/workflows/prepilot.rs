@@ -10,12 +10,9 @@ use temporalio_sdk::{
     ChildWorkflowOptions, SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult,
 };
 
-use super::activity_opts;
 use super::onboard::{TenantOnboarding, TenantOnboardingInput, TenantOnboardingResult};
-use crate::activities::CoopActivities;
-use crate::domain::{
-    Fleet, GateCommand, GateDecisionKind, InvokeSkillArgs, PipelineStatus, GATE_TIMEOUT,
-};
+use super::{activity_opts, await_signal, invoke_skill, load_fleet};
+use crate::domain::{Fleet, GateCommand, GateDecisionKind, PipelineStatus, GATE_TIMEOUT};
 
 /// Fallback only when Lindle `prepilot.plan` is unavailable.
 const FALLBACK_REVIEW_GATE: &str = "prepilot.review";
@@ -156,53 +153,39 @@ impl PrePilotAnalysis {
         let input = ctx.state(|s| s.input.clone());
         let opts = activity_opts();
 
-        let fleet = ctx
-            .execute_activity(
-                CoopActivities::load_fleet,
-                input.fleet_id.clone(),
-                opts.clone(),
-            )
-            .await?;
+        let fleet = load_fleet(ctx, &input.fleet_id, &opts).await?;
         ctx.state_mut(|s| s.fleet = Some(fleet.clone()));
 
         // Domain plan from Lindle — Coop does not invent report/interview phases.
-        let plan = ctx
-            .execute_activity(
-                CoopActivities::invoke_skill,
-                InvokeSkillArgs {
-                    skill: "prepilot.plan".into(),
-                    target_agent: "agents-http".into(),
-                    data: json!({
-                        "company": input.company,
-                        "runKey": input.run_key,
-                        "questionSets": input.question_sets,
-                    }),
-                },
-                opts.clone(),
-            )
-            .await
-            .unwrap_or_else(|_| json!({}));
+        let plan = invoke_skill(
+            ctx,
+            "prepilot.plan",
+            json!({
+                "company": input.company,
+                "runKey": input.run_key,
+                "questionSets": input.question_sets,
+            }),
+            opts.clone(),
+        )
+        .await
+        .unwrap_or_else(|_| json!({}));
 
         let (phases, review_gate, synthesize_skill) = resolve_plan(&plan, &input.question_sets);
         // Form submits seed the pack up front — don't block on AnswerBatch races.
         let auto = input.auto_approve || pack_has_answers(&input.answer_pack);
 
         for phase in &phases {
-            let _ = ctx
-                .execute_activity(
-                    CoopActivities::invoke_skill,
-                    InvokeSkillArgs {
-                        skill: phase.skill.clone(),
-                        target_agent: "agents-http".into(),
-                        data: json!({
-                            "company": input.company,
-                            "questionSet": phase.set,
-                            "runKey": input.run_key,
-                        }),
-                    },
-                    opts.clone(),
-                )
-                .await?;
+            let _ = invoke_skill(
+                ctx,
+                &phase.skill,
+                json!({
+                    "company": input.company,
+                    "questionSet": phase.set,
+                    "runKey": input.run_key,
+                }),
+                opts.clone(),
+            )
+            .await?;
 
             if pack_has_set(&ctx.state(|s| s.answer_pack.clone()), &phase.set) {
                 continue;
@@ -216,21 +199,17 @@ impl PrePilotAnalysis {
         }
 
         let answer_pack = ctx.state(|s| s.answer_pack.clone());
-        let conclusion = ctx
-            .execute_activity(
-                CoopActivities::invoke_skill,
-                InvokeSkillArgs {
-                    skill: synthesize_skill,
-                    target_agent: "agents-http".into(),
-                    data: json!({
-                        "company": input.company,
-                        "runKey": input.run_key,
-                        "answerPack": answer_pack,
-                    }),
-                },
-                opts,
-            )
-            .await?;
+        let conclusion = invoke_skill(
+            ctx,
+            &synthesize_skill,
+            json!({
+                "company": input.company,
+                "runKey": input.run_key,
+                "answerPack": answer_pack,
+            }),
+            opts,
+        )
+        .await?;
 
         if auto {
             return start_onboard_child(ctx, &input, conclusion, plan, None).await;
@@ -241,11 +220,9 @@ impl PrePilotAnalysis {
             s.gate = None;
         });
         loop {
-            let timed_out = temporalio_sdk::workflows::select! {
-                _ = ctx.timer(GATE_TIMEOUT) => true,
-                _ = ctx.wait_condition(|s| s.gate.is_some()) => false,
-            };
-            if timed_out {
+            let Some(gate) =
+                await_signal(ctx, GATE_TIMEOUT, |s| s.gate.is_some(), |s| s.gate.take()).await
+            else {
                 ctx.state_mut(|s| s.pending_gate = None);
                 return Ok(input.result(
                     PipelineStatus::TimedOut,
@@ -255,9 +232,6 @@ impl PrePilotAnalysis {
                     None,
                     Some(plan),
                 ));
-            }
-            let Some(gate) = ctx.state_mut(|s| s.gate.take()) else {
-                continue;
             };
             let gate = gate.normalize();
             if !fleet.allows_member(&gate.actor) {
@@ -438,11 +412,9 @@ async fn wait_answers(
         s.answers = None;
     });
     loop {
-        let timed_out = temporalio_sdk::workflows::select! {
-            _ = ctx.timer(timeout) => true,
-            _ = ctx.wait_condition(|s| s.answers.is_some()) => false,
-        };
-        if timed_out {
+        let Some(batch) =
+            await_signal(ctx, timeout, |s| s.answers.is_some(), |s| s.answers.take()).await
+        else {
             ctx.state_mut(|s| s.pending_gate = None);
             return Ok(Some(input.result(
                 PipelineStatus::TimedOut,
@@ -452,9 +424,6 @@ async fn wait_answers(
                 None,
                 None,
             )));
-        }
-        let Some(batch) = ctx.state_mut(|s| s.answers.take()) else {
-            continue;
         };
         if !fleet.allows_member(&batch.actor) {
             continue;
