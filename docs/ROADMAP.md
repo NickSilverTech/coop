@@ -2,7 +2,7 @@
 
 Single consolidated backlog across six workstreams (suggested seats: **A** = Hub + Temporal · **B** = LangGraph + Procurement · **C** = DevOps + Platform).
 
-Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [SECURITY_AND_DATA](./SECURITY_AND_DATA.md) · [WORKFLOWS](./WORKFLOWS.md) · [OPERATIONS](./OPERATIONS.md).
+Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [SECURITY_AND_DATA](./SECURITY_AND_DATA.md) · [WORKFLOWS](./WORKFLOWS.md) · [OPERATIONS](./OPERATIONS.md) · [MARKETING_SHARING](./MARKETING_SHARING.md).
 
 ---
 
@@ -83,3 +83,20 @@ Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [SECURITY_AND_DATA]
 ### Langfuse observability
 - **Done:** Optional Langfuse v4 OTEL spans for A2A, MCP, procurement hops, and HTTP 401/403 authorization denials; denial spans include only method, matched route template, and status ([OPERATIONS.md](./OPERATIONS.md)). Payloads are redacted; credentials and request headers are excluded.
 - [ ] Align with Lindle/YCA patterns (or choose Redis Iris Lens as single auditor)
+
+## 7. Open Agentic Web Submission & GTM Leftover
+
+Aligned with `PiotrZak/Lindle-vault` (`Initiatives/Coop/Open Agentic Web Office Hour FAQ (2026-12-17).md` and `Coop — Brief for Piotr.md` §7).
+
+### Pre-submit checklist (deadline **11 Jan 2027 16:00 UTC**, live **11–18 Jan**)
+- [ ] Run conformance tests from `cognizant-ai-labs/agentic-web` (`conformance/`)
+- [ ] Confirm the exact submitted URL serves `agent-manifest.json`
+- [ ] Verify BYOK works with any OpenAI-compatible endpoint (Otari, OpenAI, Anthropic) and fallback demo mode returns HTTP 200
+- [ ] Confirm visitor/judge LLM keys are sent straight from the browser to the provider/router and **never** to `coop-gateway`
+- [ ] Add a labelled persona switch (e.g., requester vs. approver) so one judge can test two-role flows
+- [ ] Highlight security & injection resistance (assurance/RBAC/fleet checks, Agent Customs guard) in the Devpost form
+- [ ] Record a <2 minute video of the real working site (English subtitles if non-English audio)
+
+### Post-submit leftover (not on hackathon critical path)
+- [ ] **Marketing docs Claude/MCP sharing:** isolate on a `marketing-docs` fleet using least-privilege `Reader`/`Consultant` principals and enforce vault `share-with` exclusions ([MARKETING_SHARING.md](./MARKETING_SHARING.md))
+- [ ] **GTM sandbox:** assessment (`/procurement-assessment`) + optional approximate scale counts → demo tenant slice → public Agent Card + time-boxed, skill-scoped API key → illustrative readout (`investigate` only; `negotiate` stays HITL or off; no real CLM/ERP uploads)

@@ -12,7 +12,8 @@
 | **Security & Data** | [docs/SECURITY_AND_DATA.md](docs/SECURITY_AND_DATA.md) | Identity, assurance vs authority, provisioning API, fleets, Redis `schema=2`, Iris eval |
 | **Workflows & Procurement** | [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | Operating model, Temporal workflows, LangGraph boundary, MCP backends, live & planned flows, orchestrator guards |
 | **Operations** | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Env vars, connect-first curls, health probes, GCP/Terraform, Temporal Cloud, CI/CD |
-| **Roadmap** | [docs/ROADMAP.md](docs/ROADMAP.md) | Consolidated backlog across all 6 workstreams + open decisions |
+| **Marketing Docs Sharing** | [docs/MARKETING_SHARING.md](docs/MARKETING_SHARING.md) | Sharing a Claude-backed MCP endpoint for `Lindle-vault` marketing docs (BYOK & `share-with` rules) |
+| **Roadmap** | [docs/ROADMAP.md](docs/ROADMAP.md) | Consolidated backlog across all 6 workstreams + Open Agentic Web checklist & GTM leftover |
 
 ---
 
@@ -236,6 +237,13 @@ Key toggles: `COOP_REDIS_URL`, `COOP_SECRETS_KEK`, `COOP_REQUIRE_REDIS`, `COOP_P
 | `coop-a2a` | Routing BC — `coop-gateway`, adapters (`agents-http`, `mas`, `mcp`, peers), demo sequencer |
 | `coop-temporal` | Process BC — worker (`PrePilotAnalysis`, `TenantOnboarding`, `ContractPipeline`) + CLIs |
 | `coop-tests` | Integration & security-invariant tests |
+
+## Open Agentic Web & Vault Alignment
+
+- **Hackathon submission:** **11 Jan 2027 16:00 UTC** (keep the live site up **11–18 Jan** minimum; see [docs/ROADMAP.md §7](docs/ROADMAP.md#7-open-agentic-web-submission--gtm-leftover)).
+- **Shared strategy vault:** `PiotrZak/Lindle-vault` (`Initiatives/Coop/` and `Initiatives/Marketing/`).
+- **BYOK API key rule:** Keep server keys on the server only; visitor/judge LLM keys (Anthropic/Claude, OpenAI, Otari) stay in the browser (`crates/coop-a2a/static/runtime/byok.js`) and go directly to the provider/router—never to `coop-gateway`.
+- **Sharing a Claude instance for marketing docs:** See [docs/MARKETING_SHARING.md](docs/MARKETING_SHARING.md) for the isolated `marketing-docs` fleet, `POST /agents/connect` MCP pattern, and `share-with` boundaries.
 
 ## Testing
 
