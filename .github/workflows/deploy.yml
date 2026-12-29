@@ -77,21 +77,20 @@ jobs:
 
       # Smoke test: fail the run if the new gateway revision doesn't answer /health.
       # /ready is reported as a warning only — it also needs Redis, Temporal and connected agents.
-      # Set GitHub variable SKIP_SMOKE_TEST=true while the gateway is switched off by hand.
       - name: Smoke test gateway
-        if: ${{ (github.event_name == 'push' || inputs.deploy) && vars.SKIP_SMOKE_TEST != 'true' }}
+        if: ${{ github.event_name == 'push' || inputs.deploy }}
         env:
           URL: ${{ steps.gateway.outputs.url }}
         run: |
           code=000
-          for i in 1 2 3 4 5 6; do
+          for i in 1 2; do
             code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$URL/health" || true)
             [ "$code" = "200" ] && break
             echo "/health returned $code (attempt $i), retrying in 10s"
             sleep 10
           done
           if [ "$code" != "200" ]; then
-            echo "::error::Gateway /health returned $code after 6 attempts"
+            echo "::error::Gateway /health returned $code after 2 attempts"
             exit 1
           fi
           echo "/health OK"
