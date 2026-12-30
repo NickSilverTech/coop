@@ -53,6 +53,14 @@ variable "allow_unauthenticated" {
 
 # --- Gateway upstreams (non-secret) ---
 
+variable "procurement_orchestrator" {
+  description = "COOP_PROCUREMENT_ORCHESTRATOR (1/0). Default 0 — Temporal owns multi-hop in prod; set 1 only for demo sequencer."
+  type        = string
+  default     = "0"
+}
+
+# --- Secret Manager secret ids (values set out-of-band via gcloud) ---
+
 variable "agents_internal_secret_id" {
   description = "Secret Manager id kept for out-of-band POST /agents/connect scripts. Not mounted on any service. Kept so Terraform never tries to delete it (prevent_destroy)."
   type        = string
@@ -96,44 +104,6 @@ variable "temporal_api_key_secret" {
     condition     = !var.deploy_temporal_worker || var.temporal_api_key_secret != ""
     error_message = "temporal_api_key_secret is required when deploy_temporal_worker = true (Temporal Cloud needs it)."
   }
-}
-
-variable "procurement_orchestrator" {
-  description = "COOP_PROCUREMENT_ORCHESTRATOR (1/0). Default 0 — Temporal owns multi-hop in prod; set 1 only for demo sequencer."
-  type        = string
-  default     = "0"
-}
-
-# --- Secret Manager secret ids (values set out-of-band via gcloud) ---
-
-variable "agents_internal_secret_id" {
-  description = "Secret id for AGENTS_INTERNAL_SECRET (empty = skip)"
-  type        = string
-  default     = "agents-internal-secret"
-}
-
-variable "coop_redis_url_secret" {
-  description = "Secret id for COOP_REDIS_URL (Nick Redis Cloud rediss://). Empty = skip Iris."
-  type        = string
-  default     = "coop-redis-url"
-}
-
-variable "coop_secrets_kek_secret" {
-  description = "Secret id for COOP_SECRETS_KEK (Iris outbound agent encryption). Empty = skip."
-  type        = string
-  default     = "coop-secrets-kek"
-}
-
-variable "coop_api_key_secret" {
-  description = "Secret id for worker COOP_API_KEY"
-  type        = string
-  default     = "coop-api-key"
-}
-
-variable "temporal_api_key_secret" {
-  description = "Secret id for TEMPORAL_API_KEY (Temporal Cloud worker auth). Empty = skip."
-  type        = string
-  default     = "temporal-api-key"
 }
 
 # --- Temporal worker ---
