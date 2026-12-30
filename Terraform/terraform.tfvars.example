@@ -15,7 +15,6 @@ create_run_runtime_sa = true
 allow_unauthenticated = true
 
 # Lindle Backend.Agents URL (optional seed; prefer POST /agents/connect after deploy)
-# agents_service_url          = "https://lindle-backend-agents-xxxxx.run.app"
 # agents_internal_secret_id   = "agents-internal-secret"
 
 # Iris — existing Redis Cloud (get rediss:// from Nick), then:
@@ -23,12 +22,6 @@ allow_unauthenticated = true
 #   printf '%s' 'your-kek'   | gcloud secrets versions add coop-secrets-kek --data-file=-
 # coop_redis_url_secret   = "coop-redis-url"
 # coop_secrets_kek_secret = "coop-secrets-kek"
-
-# Optional MAS / MCP
-# mas_base_url = "https://…"
-# mas_secret_id = "mas-secret"
-# mcp_url = "https://…/mcp"
-# mcp_server_secret_id = "mcp-server-secret"
 
 # Temporal worker on Cloud Run (Temporal Cloud — not local compose)
 # Setup: docs/OPERATIONS.md § Temporal Cloud Setup · docs/ROADMAP.md § DevOps
