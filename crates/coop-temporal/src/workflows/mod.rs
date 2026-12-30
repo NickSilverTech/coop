@@ -22,20 +22,19 @@ use crate::domain::{
 
 const AGENTS_HTTP_TARGET: &str = "agents-http";
 
-fn activity_opts_with(start_to_close_secs: u64, heartbeat_secs: u64) -> ActivityOptions {
-    ActivityOptions::with_start_to_close_timeout(Duration::from_secs(start_to_close_secs))
-        .heartbeat_timeout(Duration::from_secs(heartbeat_secs))
-        .build()
+fn activity_opts_with(start_to_close_secs: u64) -> ActivityOptions {
+    ActivityOptions::with_start_to_close_timeout(Duration::from_secs(start_to_close_secs)).build()
 }
 
 /// Shared activity options (timeouts). Non-retryable kinds are set in [`crate::error::Error`].
+/// No `heartbeat_timeout`: single-HTTP-call activities do not send heartbeats.
 pub fn activity_opts() -> ActivityOptions {
-    activity_opts_with(180, 30)
+    activity_opts_with(180)
 }
 
 /// Onboard seed can take minutes (Neo4j graph + pilot users).
 pub fn provision_activity_opts() -> ActivityOptions {
-    activity_opts_with(300, 60)
+    activity_opts_with(300)
 }
 
 #[allow(clippy::result_large_err)]
