@@ -116,12 +116,14 @@ impl CoopStore {
         let mut conn = self.manager();
         let mut pipe = redis::pipe();
 
-        // When part of a workflow run, group all steps under one folder:
-        //   coop:run:{workflow_id}        (HASH: run metadata)
-        //   coop:run:{workflow_id}:steps  (HASH: task_id -> full JSON incl. artifact)
+        // When part of a workflow run, group all steps under one self-describing folder:
+        //   coop:run:{fleet}:{tenant}:{workflow_id}        (HASH: run metadata)
+        //   coop:run:{fleet}:{tenant}:{workflow_id}:steps  (HASH: task_id -> full JSON incl. artifact)
         if let Some(wf) = result.workflow_id.as_deref().filter(|s| !s.is_empty()) {
-            let run_key = keys::run(wf);
-            let steps_key = keys::run_steps(wf);
+            let fleet = result.fleet_id.as_deref().unwrap_or("default");
+            let tenant = result.tenant_id.as_deref().unwrap_or("shared");
+            let run_key = keys::run_folder(fleet, tenant, wf);
+            let steps_key = keys::run_folder_steps(fleet, tenant, wf);
             let step_json = serde_json::to_string(result)?;
             let mut hset = redis::cmd("HSET");
             hset.arg(&run_key)
@@ -256,11 +258,16 @@ impl CoopStore {
         }))
     }
 
-    /// Fetch all step results stored under `coop:run:{workflow_id}:steps`.
-    pub async fn get_run_steps(&self, workflow_id: &str) -> Result<Vec<StoredResult>> {
+    /// Fetch all step results stored under `coop:run:{fleet}:{tenant}:{workflow_id}:steps`.
+    pub async fn get_run_steps(
+        &self,
+        fleet_id: &str,
+        tenant_id: &str,
+        workflow_id: &str,
+    ) -> Result<Vec<StoredResult>> {
         let mut conn = self.manager();
         let raw: HashMap<String, String> = conn
-            .hgetall(keys::run_steps(workflow_id))
+            .hgetall(keys::run_folder_steps(fleet_id, tenant_id, workflow_id))
             .await
             .context("get run steps")?;
         let mut steps = Vec::with_capacity(raw.len());

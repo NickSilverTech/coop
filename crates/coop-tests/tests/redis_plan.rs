@@ -126,7 +126,7 @@ async fn fleet_edges_grants_results_runs_schema() {
         .await
         .expect("put result");
     let steps = store
-        .get_run_steps(&wf_result)
+        .get_run_steps(&fleet_id, "acme", &wf_result)
         .await
         .expect("get run steps");
     assert_eq!(steps.len(), 1);

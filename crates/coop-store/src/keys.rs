@@ -102,8 +102,23 @@ pub fn run(workflow_id: &str) -> String {
     format!("coop:run:{workflow_id}")
 }
 
-pub fn run_steps(workflow_id: &str) -> String {
-    format!("coop:run:{workflow_id}:steps")
+/// Self-describing run folder for Redis Insight: `coop:run:{fleet}:{tenant}:{workflow_id}`.
+pub fn run_folder(fleet_id: &str, tenant_id: &str, workflow_id: &str) -> String {
+    let fleet = if fleet_id.is_empty() {
+        "default"
+    } else {
+        fleet_id
+    };
+    let tenant = if tenant_id.is_empty() {
+        "shared"
+    } else {
+        tenant_id
+    };
+    format!("coop:run:{fleet}:{tenant}:{workflow_id}")
+}
+
+pub fn run_folder_steps(fleet_id: &str, tenant_id: &str, workflow_id: &str) -> String {
+    format!("{}:steps", run_folder(fleet_id, tenant_id, workflow_id))
 }
 
 // ── Audit / meta ──────────────────────────────────────────────────────
