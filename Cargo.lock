@@ -492,6 +492,7 @@ dependencies = [
  "clap",
  "coop-recipes",
  "futures",
+ "jsonwebtoken",
  "reqwest",
  "serde",
  "serde_json",
