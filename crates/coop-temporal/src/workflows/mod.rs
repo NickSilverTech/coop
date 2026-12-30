@@ -38,6 +38,7 @@ pub fn provision_activity_opts() -> ActivityOptions {
     activity_opts_with(300, 60)
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) async fn load_fleet<W>(
     ctx: &mut WorkflowContext<W>,
     fleet_id: &str,
@@ -51,6 +52,7 @@ pub(super) async fn load_fleet<W>(
     .await
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) async fn invoke_skill<W>(
     ctx: &mut WorkflowContext<W>,
     skill: &str,
@@ -117,6 +119,7 @@ pub(super) async fn await_authorized_gate<W>(
     }
 }
 
+#[allow(clippy::result_large_err)]
 async fn run_stage(
     ctx: &mut WorkflowContext<ContractPipeline>,
     input: &ContractPipelineInput,
