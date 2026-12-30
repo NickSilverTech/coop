@@ -1,22 +1,17 @@
 //! Coop **domain** layer — pure model, no I/O.
 //!
-//! - [`rbac`] — Role / Scope / Principal
-//! - [`trust`] — AssuranceLevel from AuthN proof (not roles)
-//! - [`authz`] — shared AuthorizationRequest / Decision
-//! - [`a2a`] — Task, Message
-//! - [`fleet`] — Fleet of agents (conversation roles)
+//! - [`auth`] — RBAC (`Role` / `Scope` / `Principal`), assurance levels, and authorization decisions
+//! - [`a2a`] — Task, Message, Part, Artifact
+//! - [`fleet`] — Fleet of agents (systems-only roster)
 
 pub mod a2a;
-pub mod authz;
+pub mod auth;
 pub mod fleet;
-pub mod rbac;
-pub mod trust;
 
 pub use a2a::*;
-pub use authz::{
-    AuthenticationEvidence, AuthorizationDecision, AuthorizationRequest, AuthorizationVersion,
-    DenialReason,
+pub use auth::{
+    assurance_relax_enabled, AssuranceLevel, AuthenticationEvidence, AuthorizationDecision,
+    AuthorizationRequest, AuthorizationVersion, DenialReason, IdentityProof, Principal,
+    PrincipalStatus, Role, Scope, TrustScore,
 };
 pub use fleet::{validate_fleet_id, Fleet, FleetAgent, FleetRole, FleetStatus, MemberStatus};
-pub use rbac::*;
-pub use trust::{assurance_relax_enabled, AssuranceLevel, IdentityProof, TrustScore};
