@@ -127,24 +127,24 @@ impl Principal {
         scope: Scope,
         proof: IdentityProof,
     ) -> anyhow::Result<AssuranceLevel> {
-        let assurance = self.assurance(proof);
-        if self.authorize(scope).is_err() {
-            anyhow::bail!(
-                "principal {} (roles {:?}) lacks `{scope}` ({})",
-                self.agent_id,
-                self.roles,
-                DenialReason::PermissionDenied
-            );
+        let decision = self.decide_scope(scope, proof);
+        if decision.allowed {
+            return Ok(decision.assurance);
         }
-        let min = scope.min_assurance();
-        if !self.is_admin() && assurance < min && !self.assurance_relax_allows(min) {
-            anyhow::bail!(
-                "principal {} assurance {assurance} below {min:?} for `{scope}` ({})",
+        let reason = decision.reason.unwrap_or(DenialReason::PermissionDenied);
+        match reason {
+            DenialReason::AssuranceInsufficient => anyhow::bail!(
+                "principal {} assurance {} below {:?} for `{scope}` ({reason})",
                 self.agent_id,
-                DenialReason::AssuranceInsufficient
-            );
+                decision.assurance,
+                scope.min_assurance()
+            ),
+            _ => anyhow::bail!(
+                "principal {} (roles {:?}) lacks `{scope}` ({reason})",
+                self.agent_id,
+                self.roles
+            ),
         }
-        Ok(assurance)
     }
 
     /// `COOP_DEV_ASSURANCE_RELAX=1`: Service/Admin may satisfy High; any role may satisfy Medium.
@@ -291,5 +291,27 @@ mod tests {
         assert!(service
             .authorize_with_assurance(Scope::AgentRegister, IdentityProof::Mtls)
             .is_ok());
+    }
+
+    #[test]
+    fn decide_scope_single_source_of_truth() {
+        let reader = Principal {
+            agent_id: "r".into(),
+            tenant_id: "t".into(),
+            roles: vec![Role::Reader],
+            fleet_ids: vec![],
+            status: Default::default(),
+            identity_revision: 7,
+        };
+        let denied = reader.decide_scope(Scope::FleetManage, IdentityProof::Mtls);
+        assert!(!denied.allowed);
+        assert_eq!(denied.reason, Some(DenialReason::PermissionDenied));
+        assert_eq!(denied.identity_revision, Some(7));
+
+        let allowed = reader.decide_scope(Scope::AgentRead, IdentityProof::SharedSecret);
+        assert!(allowed.allowed);
+        assert_eq!(allowed.reason, None);
+        assert_eq!(allowed.assurance, AssuranceLevel::Low);
+        assert_eq!(allowed.identity_revision, Some(7));
     }
 }

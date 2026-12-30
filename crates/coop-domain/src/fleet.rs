@@ -138,12 +138,10 @@ fn default_revision() -> u64 {
 /// Fleet id: `[a-z0-9-]{3,64}` (PLAN_FLEETS).
 pub fn validate_fleet_id(id: &str) -> Result<(), &'static str> {
     let b = id.as_bytes();
-    if b.len() < 3 || b.len() > 64 {
-        return Err("fleet id must be 3–64 chars [a-z0-9-]");
-    }
-    if !b
-        .iter()
-        .all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+    if !(3..=64).contains(&b.len())
+        || !b
+            .iter()
+            .all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'-'))
     {
         return Err("fleet id must be 3–64 chars [a-z0-9-]");
     }

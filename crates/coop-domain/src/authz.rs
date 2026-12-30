@@ -108,15 +108,17 @@ pub struct AuthorizationVersion {
 }
 
 impl AuthorizationDecision {
-    pub fn allow(
+    fn new(
+        allowed: bool,
+        reason: Option<DenialReason>,
         principal_id: impl Into<String>,
         agent_id: Option<String>,
         assurance: AssuranceLevel,
         permissions_checked: Vec<String>,
     ) -> Self {
         Self {
-            allowed: true,
-            reason: None,
+            allowed,
+            reason,
             principal_id: principal_id.into(),
             agent_id,
             fleet_id: None,
@@ -127,6 +129,22 @@ impl AuthorizationDecision {
         }
     }
 
+    pub fn allow(
+        principal_id: impl Into<String>,
+        agent_id: Option<String>,
+        assurance: AssuranceLevel,
+        permissions_checked: Vec<String>,
+    ) -> Self {
+        Self::new(
+            true,
+            None,
+            principal_id,
+            agent_id,
+            assurance,
+            permissions_checked,
+        )
+    }
+
     pub fn deny(
         principal_id: impl Into<String>,
         agent_id: Option<String>,
@@ -134,17 +152,14 @@ impl AuthorizationDecision {
         reason: DenialReason,
         permissions_checked: Vec<String>,
     ) -> Self {
-        Self {
-            allowed: false,
-            reason: Some(reason),
-            principal_id: principal_id.into(),
+        Self::new(
+            false,
+            Some(reason),
+            principal_id,
             agent_id,
-            fleet_id: None,
-            fleet_revision: None,
-            identity_revision: None,
             assurance,
             permissions_checked,
-        }
+        )
     }
 
     pub fn with_identity_revision(mut self, rev: u64) -> Self {
