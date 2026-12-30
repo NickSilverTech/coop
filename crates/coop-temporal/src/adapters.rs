@@ -55,7 +55,8 @@ impl JwtAuthConfig {
         let secret = non_empty("COOP_JWT_HS256_SECRET");
         match (issuer, audience, secret) {
             (Some(issuer), Some(audience), Some(secret)) => {
-                let subject = non_empty("COOP_JWT_SUBJECT").unwrap_or_else(|| "coop-gateway".into());
+                let subject =
+                    non_empty("COOP_JWT_SUBJECT").unwrap_or_else(|| "coop-gateway".into());
                 tracing::info!(
                     issuer = %issuer,
                     audience = %audience,
@@ -108,7 +109,8 @@ pub struct CoopHttpAdapter {
 impl CoopHttpAdapter {
     pub fn from_env() -> Self {
         let http = Client::builder()
-            .timeout(Duration::from_secs(30))
+            // Match provision_activity_opts() (300s) so onboarding.provision doesn't time out at 30s.
+            .timeout(Duration::from_secs(300))
             .build()
             .unwrap_or_else(|_| Client::new());
         Self {
@@ -274,8 +276,12 @@ mod tests {
         let mut validation = Validation::new(Algorithm::HS256);
         validation.set_issuer(&["https://issuer.example"]);
         validation.set_audience(&["coop-a2a"]);
-        let data = decode::<Decoded>(&token, &DecodingKey::from_secret(secret.as_bytes()), &validation)
-            .expect("decode jwt");
+        let data = decode::<Decoded>(
+            &token,
+            &DecodingKey::from_secret(secret.as_bytes()),
+            &validation,
+        )
+        .expect("decode jwt");
         assert_eq!(data.claims.iss, "https://issuer.example");
         assert_eq!(data.claims.aud, "coop-a2a");
         assert_eq!(data.claims.sub, "coop-gateway");
