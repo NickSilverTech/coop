@@ -35,6 +35,8 @@ pub struct StoredResult {
     pub tenant_id: Option<String>,
     pub skill: Option<String>,
     pub target_agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend_kind: Option<String>,
     pub principal_id: Option<String>,
     pub agent_id: Option<String>,
     pub status: String,
@@ -135,6 +137,12 @@ impl CoopStore {
             if let Some(tenant) = result.tenant_id.as_deref().filter(|s| !s.is_empty()) {
                 hset.arg("tenant_id").arg(tenant);
             }
+            if let Some(agent) = result.target_agent.as_deref().filter(|s| !s.is_empty()) {
+                hset.arg("last_agent").arg(agent);
+            }
+            if let Some(kind) = result.backend_kind.as_deref().filter(|s| !s.is_empty()) {
+                hset.arg("last_backend").arg(kind);
+            }
             pipe.add_command(hset);
             pipe.hset(&steps_key, &result.task_id, step_json);
             if let Some(ttl) = self.result_ttl_secs() {
@@ -164,6 +172,7 @@ impl CoopStore {
             ("tenant_id", result.tenant_id.as_deref()),
             ("skill", result.skill.as_deref()),
             ("target_agent", result.target_agent.as_deref()),
+            ("backend_kind", result.backend_kind.as_deref()),
             ("principal_id", result.principal_id.as_deref()),
             ("agent_id", result.agent_id.as_deref()),
             ("assurance", result.assurance.as_deref()),
@@ -232,6 +241,7 @@ impl CoopStore {
             tenant_id: get_opt("tenant_id"),
             skill: get_opt("skill"),
             target_agent: get_opt("target_agent"),
+            backend_kind: get_opt("backend_kind"),
             principal_id: get_opt("principal_id"),
             agent_id: get_opt("agent_id"),
             status: get_opt("status").unwrap_or_else(|| "ok".into()),

@@ -181,6 +181,7 @@ mod tests {
             tenant_id: Some("t".into()),
             skill: Some("web_search_exa".into()),
             target_agent: Some("exa".into()),
+            backend_kind: Some("Mcp".into()),
             principal_id: principal_id.map(str::to_string),
             agent_id: agent_id.map(str::to_string),
             status: "ok".into(),

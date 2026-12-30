@@ -200,6 +200,7 @@ impl HubService {
         );
 
         let backend_kind = format!("{:?}", primary.config().kind);
+        let backend_kind_for_store = backend_kind.clone();
         let attrs = SpanAttrs {
             metadata: json!({
                 "trust.band": auth.trust.as_str(),
@@ -228,7 +229,15 @@ impl HubService {
             {
                 Ok(mut resp) => {
                     attach_trust(&mut resp, auth, &target_id, &req);
-                    self.persist_result(auth, skill, &target_id, &fleet_decision, &req, &resp);
+                    self.persist_result(
+                        auth,
+                        skill,
+                        &target_id,
+                        &backend_kind_for_store,
+                        &fleet_decision,
+                        &req,
+                        &resp,
+                    );
                     if let Some(err) = &resp.error {
                         sink.set_error(err.message.clone());
                         sink.set_output(json!({
@@ -254,11 +263,13 @@ impl HubService {
     }
 
     /// Best-effort hop persistence (`coop:result:*`). Soft-fail unless Redis is required.
+    #[allow(clippy::too_many_arguments)]
     fn persist_result(
         &self,
         auth: &AuthContext,
         skill: &str,
         target_id: &str,
+        backend_kind: &str,
         fleet_decision: &AuthorizationDecision,
         req: &JsonRpcRequest,
         resp: &JsonRpcResponse,
@@ -346,6 +357,7 @@ impl HubService {
             tenant_id,
             skill: Some(skill.to_string()),
             target_agent: Some(target_id.to_string()),
+            backend_kind: Some(backend_kind.to_string()),
             principal_id: Some(auth.principal.agent_id.clone()),
             agent_id: auth.principal.mapped_agent_id().map(str::to_string),
             status: status.into(),

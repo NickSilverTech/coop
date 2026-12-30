@@ -110,6 +110,7 @@ async fn fleet_edges_grants_results_runs_schema() {
             tenant_id: Some("acme".into()),
             skill: Some("echo".into()),
             target_agent: Some(agent_id.clone()),
+            backend_kind: Some("Mcp".into()),
             principal_id: Some(principal_id.clone()),
             agent_id: Some(agent_id.clone()),
             status: "ok".into(),
