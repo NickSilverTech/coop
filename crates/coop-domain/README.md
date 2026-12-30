@@ -15,4 +15,4 @@ Pure domain model for Coop — aggregates, value objects, RBAC, assurance, autho
 ## Architecture Notes
 - **Single source of truth for AuthZ:** `Principal::authorize_with_assurance()` delegates directly to `Principal::decide_scope()` so permission checks, assurance thresholds, and `Admin` rules cannot diverge.
 - **No network/storage I/O:** The only environment read is `assurance_relax_enabled()` (`COOP_DEV_ASSURANCE_RELAX`) for local development demos.
-- **Wire stability:** Legacy aliases (`TrustScore`, `min_trust`, `trust_score`, `authorize_with_trust`) and legacy `"agent"` → `FleetRole::System` deserialization are preserved.
+- **Wire stability:** Legacy `TrustScore` alias (re-exported by `coop-identity`) and legacy `"agent"` → `FleetRole::System` deserialization are preserved.

@@ -178,16 +178,6 @@ impl Fleet {
         self.agents.iter()
     }
 
-    /// Alias of [`Self::members`] — kept for older call sites.
-    pub fn speakers(&self) -> impl Iterator<Item = &FleetAgent> {
-        self.members()
-    }
-
-    /// Alias of [`Self::members`] — every member is a system.
-    pub fn systems(&self) -> impl Iterator<Item = &FleetAgent> {
-        self.members()
-    }
-
     pub fn contains(&self, id: &str) -> bool {
         self.agents.iter().any(|a| a.id == id)
     }
@@ -302,8 +292,6 @@ mod tests {
             ],
         };
         assert_eq!(f.members().count(), 4);
-        assert_eq!(f.speakers().count(), 4);
-        assert_eq!(f.systems().count(), 4);
         assert_eq!(f.get("agents-http").unwrap().role, FleetRole::System);
         assert!(f.contains("mcp-lindle"));
         assert!(!f.contains("nobody"));

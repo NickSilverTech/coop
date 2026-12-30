@@ -88,11 +88,6 @@ impl Scope {
             _ => AssuranceLevel::Low,
         }
     }
-
-    /// Deprecated name — use [`Scope::min_assurance`].
-    pub fn min_trust(self) -> AssuranceLevel {
-        self.min_assurance()
-    }
 }
 
 /// When `COOP_DEV_ASSURANCE_RELAX=1`, SharedSecret Service/Admin may satisfy High mins (local only).
@@ -114,11 +109,6 @@ impl Principal {
     pub fn assurance(&self, proof: IdentityProof) -> AssuranceLevel {
         let _ = self;
         AssuranceLevel::from_proof(proof)
-    }
-
-    /// Deprecated alias for [`Principal::assurance`].
-    pub fn trust_score(&self, proof: IdentityProof) -> AssuranceLevel {
-        self.assurance(proof)
     }
 
     /// Permission ∧ assurance ≥ min. Returns assurance on allow.
@@ -156,15 +146,6 @@ impl Principal {
             AssuranceLevel::High => self.is_service_or_admin(),
             AssuranceLevel::Medium | AssuranceLevel::Low => true,
         }
-    }
-
-    /// Deprecated name — use [`Principal::authorize_with_assurance`].
-    pub fn authorize_with_trust(
-        &self,
-        scope: Scope,
-        proof: IdentityProof,
-    ) -> anyhow::Result<AssuranceLevel> {
-        self.authorize_with_assurance(scope, proof)
     }
 
     /// Compose a shared [`AuthorizationDecision`] for a scope (no fleet check).

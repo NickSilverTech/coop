@@ -126,17 +126,7 @@ impl Role {
                 READ.contains(&scope)
                     || CONSULT.contains(&scope)
                     || ACT.contains(&scope)
-                    || matches!(
-                        scope,
-                        Scope::AgentRegister
-                            | Scope::AgentDelete
-                            | Scope::AuditRead
-                            | Scope::FleetCreate
-                            | Scope::FleetManage
-                            | Scope::FleetMemberManage
-                            | Scope::FleetRead
-                            | Scope::FleetRunRead
-                    )
+                    || (ADMIN.contains(&scope) && scope != Scope::PolicyWrite)
             }
         }
     }
