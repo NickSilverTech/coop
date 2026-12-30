@@ -1,9 +1,7 @@
-//! AuthN: mTLS → OIDC/OAuth2 JWT → shared secret (PLAN_AUTH_TRUST §9).
+//! AuthN: mTLS → OIDC/OAuth2 JWT → shared secret.
 
-use crate::directory::{api_key, bearer, ApiKeyDirectory};
-use crate::jwt::{is_jwt_bearer, JwtAuth};
-use crate::lookup::{MtlsLookup, SharedSecretLookup};
-use crate::mtls::MtlsDirectory;
+use crate::providers::{api_key, bearer, is_jwt_bearer, ApiKeyDirectory, JwtAuth, MtlsDirectory};
+use crate::{MtlsLookup, SharedSecretLookup};
 use anyhow::{anyhow, bail, Result};
 use coop_domain::{
     AssuranceLevel, AuthenticationEvidence, AuthorizationDecision, DenialReason, IdentityProof,
@@ -81,30 +79,6 @@ impl IdentityAuth {
         Self { keys, jwt, mtls }
     }
 
-    /// Demo / no-Redis: in-memory keys + env JWT / mTLS directory.
-    pub async fn from_env() -> Result<Self> {
-        Self::from_lookups_env(
-            Arc::new(ApiKeyDirectory::demo()),
-            MtlsDirectory::from_env().map(|m| Arc::new(m) as Arc<dyn MtlsLookup>),
-        )
-        .await
-    }
-
-    /// Shared construction: lookups + env JWT; mTLS only if a backend is provided.
-    pub async fn from_lookups_env(
-        keys: Arc<dyn SharedSecretLookup>,
-        mtls: Option<Arc<dyn MtlsLookup>>,
-    ) -> Result<Self> {
-        let jwt = JwtAuth::from_env().await?;
-        if jwt.is_some() {
-            tracing::info!("OIDC/OAuth2 JWT AuthN enabled");
-        }
-        if mtls.is_some() {
-            tracing::info!("mTLS proxy-header AuthN enabled");
-        }
-        Ok(Self::with_lookups(keys, jwt, mtls))
-    }
-
     pub fn jwt_enabled(&self) -> bool {
         self.jwt.is_some()
     }
@@ -142,55 +116,43 @@ impl IdentityAuth {
 
         let bearer_tok = bearer(headers);
         let mut jwt_consumed_bearer = false;
-        if let Some(jwt) = &self.jwt {
-            if let Some(token) = bearer_tok {
-                if is_jwt_bearer(token) {
-                    jwt_consumed_bearer = true;
-                    let validated = jwt.validate(token)?;
-                    let principal = self
-                        .keys
-                        .by_agent_id(&validated.subject)
-                        .await
-                        .map_err(map_lookup_err)?
-                        .ok_or_else(|| {
-                            anyhow!(
-                                "JWT sub `{}` not in identity directory ({})",
-                                validated.subject,
-                                DenialReason::IdentityMappingMissing
-                            )
-                        })?;
-                    candidates.push((principal, validated.proof));
-                }
+        if let (Some(jwt), Some(token)) = (&self.jwt, bearer_tok) {
+            if is_jwt_bearer(token) {
+                jwt_consumed_bearer = true;
+                let validated = jwt.validate(token)?;
+                let principal = self
+                    .keys
+                    .by_agent_id(&validated.subject)
+                    .await
+                    .map_err(map_lookup_err)?
+                    .ok_or_else(|| {
+                        anyhow!(
+                            "JWT sub `{}` not in identity directory ({})",
+                            validated.subject,
+                            DenialReason::IdentityMappingMissing
+                        )
+                    })?;
+                candidates.push((principal, validated.proof));
             }
         }
 
         // Resolve every presented shared-secret independently (Bearer opaque + X-API-Key).
-        if let Some(token) = bearer_tok {
-            if !jwt_consumed_bearer {
-                let principal = self
-                    .keys
-                    .lookup(token)
-                    .await
-                    .map_err(map_lookup_err)?
-                    .ok_or_else(|| {
-                        anyhow!("invalid credentials ({})", DenialReason::CredentialInvalid)
-                    })?;
-                candidates.push((principal, IdentityProof::SharedSecret));
-            }
-        }
-        if let Some(token) = api_key(headers) {
-            // Skip duplicate when Bearer and X-API-Key are the same string.
-            if bearer_tok != Some(token) {
-                let principal = self
-                    .keys
-                    .lookup(token)
-                    .await
-                    .map_err(map_lookup_err)?
-                    .ok_or_else(|| {
-                        anyhow!("invalid credentials ({})", DenialReason::CredentialInvalid)
-                    })?;
-                candidates.push((principal, IdentityProof::SharedSecret));
-            }
+        for token in [
+            bearer_tok.filter(|_| !jwt_consumed_bearer),
+            api_key(headers).filter(|t| bearer_tok != Some(*t)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let principal = self
+                .keys
+                .lookup(token)
+                .await
+                .map_err(map_lookup_err)?
+                .ok_or_else(|| {
+                    anyhow!("invalid credentials ({})", DenialReason::CredentialInvalid)
+                })?;
+            candidates.push((principal, IdentityProof::SharedSecret));
         }
 
         if candidates.is_empty() {
@@ -199,11 +161,8 @@ impl IdentityAuth {
                 DenialReason::Unauthenticated
             );
         }
-        let agent_ids: Vec<_> = candidates
-            .iter()
-            .map(|(p, _)| p.agent_id.as_str())
-            .collect();
-        if agent_ids.windows(2).any(|w| w[0] != w[1]) {
+        let first_agent = &candidates[0].0.agent_id;
+        if candidates.iter().any(|(p, _)| p.agent_id != *first_agent) {
             bail!(
                 "conflicting credentials ({})",
                 DenialReason::CredentialInvalid
@@ -212,7 +171,13 @@ impl IdentityAuth {
 
         // Precedence when identities agree: mTLS → JWT → shared secret (insertion order).
         let (principal, proof) = candidates.into_iter().next().unwrap();
-        ensure_active(&principal)?;
+        if !principal.is_active() {
+            bail!(
+                "principal {} disabled ({})",
+                principal.agent_id,
+                DenialReason::PrincipalDisabled
+            );
+        }
         Ok((principal, proof))
     }
 
@@ -257,15 +222,4 @@ fn map_lookup_err(e: anyhow::Error) -> anyhow::Error {
     } else {
         anyhow!("identity unavailable: {e}")
     }
-}
-
-fn ensure_active(principal: &Principal) -> Result<()> {
-    if !principal.is_active() {
-        bail!(
-            "principal {} disabled ({})",
-            principal.agent_id,
-            DenialReason::PrincipalDisabled
-        );
-    }
-    Ok(())
 }

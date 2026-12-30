@@ -75,6 +75,33 @@ jobs:
           image: ${{ env.IMAGE }}
           revision_traffic: LATEST=100
 
+      # Smoke test: fail the run if the new gateway revision doesn't answer /health.
+      # /ready is reported as a warning only — it also needs Redis, Temporal and connected agents.
+      - name: Smoke test gateway
+        if: ${{ github.event_name == 'push' || inputs.deploy }}
+        env:
+          URL: ${{ steps.gateway.outputs.url }}
+        run: |
+          code=000
+          for i in 1 2; do
+            code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$URL/health" || true)
+            [ "$code" = "200" ] && break
+            echo "/health returned $code (attempt $i), retrying in 10s"
+            sleep 10
+          done
+          if [ "$code" != "200" ]; then
+            echo "::error::Gateway /health returned $code after 2 attempts"
+            exit 1
+          fi
+          echo "/health OK"
+          ready=$(curl -s -o /tmp/ready.json -m 20 -w '%{http_code}' "$URL/ready" || true)
+          echo "/ready returned $ready"
+          cat /tmp/ready.json 2>/dev/null || true
+          echo
+          if [ "$ready" != "200" ]; then
+            echo "::warning::Gateway /ready returned $ready (Redis, Temporal or agents not all OK), see report above"
+          fi
+
       # Image only. Runs only when Terraform manages the worker (TF_DEPLOY_TEMPORAL_WORKER=true).
       # A parked worker (min instances 0) stays parked; it just gets the new image.
       - name: Deploy Temporal worker

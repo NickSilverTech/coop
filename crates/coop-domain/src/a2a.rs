@@ -47,10 +47,8 @@ pub struct Message {
 
 impl Message {
     pub fn data_part<T: for<'de> Deserialize<'de>>(&self) -> Option<T> {
-        self.parts.iter().find_map(|p| match p {
-            Part::Data { data } => serde_json::from_value(data.clone()).ok(),
-            _ => None,
-        })
+        self.data_value()
+            .and_then(|data| serde_json::from_value(data).ok())
     }
 
     pub fn data_value(&self) -> Option<serde_json::Value> {

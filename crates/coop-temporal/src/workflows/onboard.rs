@@ -1,0 +1,180 @@
+//! TenantOnboarding workflow — provision via Lindle `onboarding.provision`, then human gate.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use temporalio_macros::{workflow, workflow_methods};
+use temporalio_sdk::{SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult};
+
+use super::{
+    activity_opts, await_authorized_gate, invoke_skill, load_fleet, provision_activity_opts,
+};
+use crate::domain::{Fleet, GateCommand, PipelineStatus, GATE_TIMEOUT};
+
+pub const REVIEW_TENANT: &str = "onboard.review_tenant";
+pub const ONBOARDING_PROVISION: &str = "onboarding.provision";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TenantOnboardingInput {
+    pub fleet_id: String,
+    pub run_key: String,
+    pub company: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_id: Option<String>,
+    #[serde(default = "default_seed_tier")]
+    pub seed_tier: String,
+    #[serde(default)]
+    pub answer_pack: Value,
+    /// Skip `onboard.review_tenant` after provision (form / auto path).
+    #[serde(default)]
+    pub auto_approve: bool,
+    /// Attribution only — not a permanent AuthZ grant (PLAN_AUTH_TRUST §8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coop_security: Option<Value>,
+}
+
+fn default_seed_tier() -> String {
+    "standard".into()
+}
+
+impl TenantOnboardingInput {
+    pub fn workflow_id(&self) -> String {
+        format!("proc:{}:onboard:{}", self.fleet_id, self.run_key)
+    }
+
+    pub fn provision_data(&self) -> Value {
+        let mut m = serde_json::Map::new();
+        m.insert("company".into(), json!(&self.company));
+        m.insert("seedTier".into(), json!(&self.seed_tier));
+        m.insert("answerPack".into(), self.answer_pack.clone());
+        if let Some(tid) = &self.tenant_id {
+            m.insert("tenantId".into(), json!(tid));
+        }
+        m.insert("fleetId".into(), json!(&self.fleet_id));
+        Value::Object(m)
+    }
+
+    fn result(
+        &self,
+        status: PipelineStatus,
+        tenant_id: Option<String>,
+        seed_summary: Option<Value>,
+        gate: Option<GateCommand>,
+    ) -> TenantOnboardingResult {
+        TenantOnboardingResult {
+            workflow_id: self.workflow_id(),
+            fleet_id: self.fleet_id.clone(),
+            run_key: self.run_key.clone(),
+            status,
+            tenant_id,
+            seed_tier: self.seed_tier.clone(),
+            seed_summary,
+            gate,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TenantOnboardingResult {
+    pub workflow_id: String,
+    pub fleet_id: String,
+    pub run_key: String,
+    pub status: PipelineStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_id: Option<String>,
+    pub seed_tier: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed_summary: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate: Option<GateCommand>,
+}
+
+#[workflow]
+pub struct TenantOnboarding {
+    input: TenantOnboardingInput,
+    fleet: Option<Fleet>,
+    pending_gate: Option<String>,
+    gate: Option<GateCommand>,
+}
+
+#[workflow_methods]
+impl TenantOnboarding {
+    #[init]
+    fn new(_ctx: &WorkflowContextView, input: TenantOnboardingInput) -> Self {
+        Self {
+            input,
+            fleet: None,
+            pending_gate: None,
+            gate: None,
+        }
+    }
+
+    #[run]
+    pub async fn run(ctx: &mut WorkflowContext<Self>) -> WorkflowResult<TenantOnboardingResult> {
+        let input = ctx.state(|s| s.input.clone());
+        let opts = activity_opts();
+        let provision_opts = provision_activity_opts();
+
+        let fleet = load_fleet(ctx, &input.fleet_id, &opts).await?;
+        ctx.state_mut(|s| s.fleet = Some(fleet.clone()));
+
+        let provision = invoke_skill(
+            ctx,
+            ONBOARDING_PROVISION,
+            input.provision_data(),
+            provision_opts,
+        )
+        .await?;
+
+        let tenant_id = provision
+            .get("tenantId")
+            .or_else(|| provision.get("tenant_id"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .or_else(|| input.tenant_id.clone());
+
+        let seed_summary = provision
+            .get("seedSummary")
+            .cloned()
+            .or_else(|| provision.get("seed_summary").cloned());
+
+        let status_str = provision
+            .get("status")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let phase = provision
+            .get("phase")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let provision_failed = status_str.eq_ignore_ascii_case("error")
+            || phase.eq_ignore_ascii_case("failed")
+            || provision.get("error").is_some()
+            || (seed_summary.is_none() && !status_str.eq_ignore_ascii_case("ok"));
+        if provision_failed {
+            return Ok(input.result(PipelineStatus::Rejected, tenant_id, Some(provision), None));
+        }
+
+        if input.auto_approve {
+            return Ok(input.result(PipelineStatus::Completed, tenant_id, seed_summary, None));
+        }
+
+        ctx.state_mut(|s| s.pending_gate = Some(REVIEW_TENANT.into()));
+        let (status, gate) = await_authorized_gate(
+            ctx,
+            &fleet,
+            GATE_TIMEOUT,
+            |s| s.gate.is_some(),
+            |s| s.gate.take(),
+            |s| s.pending_gate = None,
+        )
+        .await;
+        Ok(input.result(status, tenant_id, seed_summary, gate))
+    }
+
+    #[signal(name = "GateDecision")]
+    pub fn gate_decision(&mut self, _ctx: &mut SyncWorkflowContext<Self>, cmd: GateCommand) {
+        let cmd = cmd.normalize();
+        if self.pending_gate.as_deref() == Some(cmd.gate_id.as_str()) {
+            self.gate = Some(cmd);
+        }
+    }
+}

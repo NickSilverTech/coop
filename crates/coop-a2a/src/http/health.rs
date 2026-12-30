@@ -1,11 +1,11 @@
 //! Liveness (`/health`) and readiness (`/ready`) — Redis, Temporal, outside agents, BCs.
 
 use super::AppState;
+use crate::temporal_fleet::TemporalConfig;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
-use coop_temporal::TemporalConfig;
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -201,15 +201,11 @@ mod tests {
     use crate::agent_backend::AgentRegistry;
     use crate::hub::HubService;
     use coop_domain::Fleet;
-    use coop_identity::{ApiKeyDirectory, IdentityAuth, MtlsDirectory};
+    use coop_identity::{ApiKeyDirectory, IdentityAuth};
     use std::sync::{Arc, RwLock};
 
     fn ready_state(temporal_address: &str) -> AppState {
-        let auth = Arc::new(IdentityAuth::new(
-            ApiKeyDirectory::demo(),
-            None,
-            Some(MtlsDirectory::demo()),
-        ));
+        let auth = Arc::new(IdentityAuth::new(ApiKeyDirectory::new(), None, None));
         let fleets = Arc::new(RwLock::new(vec![Fleet::new("procurement")]));
         let hub = HubService::new(auth.clone(), AgentRegistry::default(), fleets.clone());
         AppState {
@@ -249,44 +245,41 @@ mod tests {
     #[tokio::test]
     async fn ready_lists_mcp_connectors_separately() {
         use crate::adapters::mcp::McpClient;
-        use coop_registry::{mcp_config, AuthStyle};
+        use coop_registry::{AgentBackendConfig, AgentBackendKind, AuthStyle};
         use std::sync::Arc;
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let mock = tokio::spawn(async move {
-            let app = axum::Router::new().route(
-                "/mcp/",
-                axum::routing::post(|Json(body): Json<Value>| async move {
-                    let id = body.get("id").cloned().unwrap_or(json!(1));
-                    Json(json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "result": {
-                            "protocolVersion": "2024-11-05",
-                            "capabilities": {},
-                            "serverInfo": { "name": "mock", "version": "0" }
-                        }
-                    }))
-                }),
-            );
+            let mcp = axum::routing::post(|Json(body): Json<Value>| async move {
+                let id = body.get("id").cloned().unwrap_or(json!(1));
+                Json(json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {},
+                        "serverInfo": { "name": "mock", "version": "0" }
+                    }
+                }))
+            });
+            let app = axum::Router::new()
+                .route("/mcp", mcp.clone())
+                .route("/mcp/", mcp);
             axum::serve(listener, app).await.ok();
         });
 
-        let auth = Arc::new(IdentityAuth::new(
-            ApiKeyDirectory::demo(),
-            None,
-            Some(MtlsDirectory::demo()),
-        ));
+        let auth = Arc::new(IdentityAuth::new(ApiKeyDirectory::new(), None, None));
         let fleets = Arc::new(RwLock::new(vec![Fleet::new("procurement")]));
         let registry = AgentRegistry::default();
-        let mut cfg = mcp_config(
-            "pipeworx",
-            format!("http://{addr}"),
+        let cfg = AgentBackendConfig::new(
+            AgentBackendKind::Mcp,
+            Some("pipeworx".into()),
+            format!("http://{addr}/mcp/"),
             "anonymous",
-            vec!["oc_coverage".into()],
-        );
-        cfg.auth_style = AuthStyle::Bearer;
+        )
+        .with_skills(vec!["oc_coverage".into()])
+        .with_auth_style(AuthStyle::Bearer);
         registry.upsert(Arc::new(McpClient::new(cfg)));
         let hub = HubService::new(auth.clone(), registry, fleets.clone());
         let s = AppState {

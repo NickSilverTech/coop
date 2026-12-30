@@ -1,10 +1,10 @@
-//! Gateway HTTP presentation — Identity · Registry · Routing.
+//! Gateway HTTP handlers split by BC: Identity · Registry · Routing · Results.
 
 mod health;
 pub mod identity;
 mod registry;
+mod results;
 mod routing;
-mod runs;
 
 pub use health::{health, ready};
 pub use identity::{
@@ -15,18 +15,18 @@ pub use registry::{
     agent_card, connect_agent, create_fleet, delete_fleet_member, get_fleet, list_fleets,
     patch_fleet, put_fleet_member, CreateFleetBody, PatchFleetBody, UpsertMemberBody,
 };
+pub use results::{get_result, get_run};
 pub use routing::a2a_rpc;
-pub use runs::{fleet_signal, fleet_start, fleet_status};
 
 use crate::card::McpBinding;
 use crate::hub::HubService;
 use crate::models::audit_decision;
+use crate::temporal_fleet::TemporalConfig;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use coop_domain::{AuthenticationEvidence, AuthorizationDecision, Fleet, Principal, Scope};
 use coop_identity::{IdentityAuth, IdentityError};
 use coop_store::CoopStore;
-use coop_temporal::TemporalConfig;
 use std::sync::{Arc, RwLock};
 
 #[derive(Clone)]

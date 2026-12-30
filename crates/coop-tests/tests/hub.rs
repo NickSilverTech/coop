@@ -23,7 +23,6 @@ impl StubAgent {
                 default_tenant_id: "t".into(),
                 skills: skills.iter().map(|s| (*s).to_string()).collect(),
                 priority,
-                required: false,
                 routes: vec![],
             },
         })

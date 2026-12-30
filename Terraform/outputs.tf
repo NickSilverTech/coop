@@ -1,21 +1,21 @@
 output "artifact_registry" {
-  value = google_artifact_registry_repository.coop.name
+  value = module.registry.name
 }
 
 output "cloud_run_uri" {
-  value = google_cloud_run_v2_service.coop.uri
+  value = module.gateway.uri
 }
 
 output "image_prefix" {
-  value = "${var.gar_location}-docker.pkg.dev/${var.project_id}/${var.service_name}"
+  value = local.image_prefix
 }
 
 output "temporal_worker_uri" {
-  value = try(google_cloud_run_v2_service.temporal_worker[0].uri, null)
+  value = try(module.worker[0].uri, null)
 }
 
 output "temporal_worker_image" {
-  value = "${var.gar_location}-docker.pkg.dev/${var.project_id}/${var.service_name}/temporal-worker"
+  value = "${local.image_prefix}/temporal-worker"
 }
 
 output "github_sa_email" {
@@ -23,5 +23,5 @@ output "github_sa_email" {
 }
 
 output "run_runtime_sa_email" {
-  value = try(google_service_account.run_runtime[0].email, null)
+  value = local.run_sa_email
 }

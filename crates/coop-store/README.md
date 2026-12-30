@@ -25,7 +25,7 @@ flowchart LR
 |---|---|
 | `lib.rs` | Public re-exports and `now_millis()` |
 | `store.rs` | `StoreConfig`, `RedisConn`, and `CoopStore` handle |
-| `bootstrap.rs` | `bootstrap()` / `bootstrap_with()`, startup route reconciliation, dev-only demo seeding |
+| `bootstrap.rs` | `bootstrap()` / `bootstrap_with()`, startup route reconciliation |
 | `auth.rs` | Principals, `fleet_grants`, API key & mTLS credentials (`SharedSecretLookup`, `MtlsLookup`) |
 | `agents.rs` | Agent configs, skills, routes, MCP scopes, AES-GCM encrypted secrets (`list_agents` pipelined) |
 | `fleets.rs` | Fleet snapshots, per-member edges, reverse `agent → fleets` index (`list_fleets` pipelined) |
@@ -56,7 +56,6 @@ flowchart LR
 | **Records** | `coop:result:{task_id}` | `STRING` | JSON `StoredResult` (optional TTL) |
 | | `coop:run:{workflow_id}` | `STRING` | JSON `StoredRun` |
 | **Audit & Meta** | `coop:audit:events` | `STREAM` | `XADD` capped at `MAXLEN ~ 100000` |
-| | `coop:meta:seeded` | `STRING` | `"1"` once dev Identity principals are seeded |
 
 ## Stored Data & Schemas
 
@@ -69,14 +68,11 @@ flowchart LR
 - **Results (`coop:result:{task_id}`)**: JSON `StoredResult` (`task_id`, `fleet_id`, `skill`, `target_agent`, `principal_id`, `agent_id`, `status`, `assurance`, `identity_revision`, `fleet_revision`, `artifact_json`, `hops_json`, `created_at`).
 - **Runs (`coop:run:{workflow_id}`)**: JSON `StoredRun` (`workflow_id`, `fleet_id`, `status`, `initiated_by_principal`, `initiated_by_agent`, `authorization_revision`, `updated_at`).
 - **Audit (`coop:audit:events`)**: `event_id`, `ts`, `actor_id`, `action` (`identity.principal.updated`, `identity.credential.revoked`, `fleet.updated`), and optional `request_id`, `fleet_id`, `target_agent_id`, `prev_rev`, `new_rev`, `identity_revision`, `denial_reason`, `payload_json`.
-- **Dev Seed Data** (when `COOP_SEED_DEMO=1` and Redis has 0 principals): seeds `ApiKeyDirectory::demo_entries()` and `MtlsDirectory::demo_entries()` only — no agents or fleets are pre-seeded (those are registered via `POST /agents/connect`).
-
 ## Environment & Boot Behavior
 
 | Variable | Effect |
 |---|---|
 | `COOP_REDIS_URL` / `REDIS_URL` | Required Redis connection URL (`redis://` or `rediss://`). `bootstrap()` fails if unset. |
-| `COOP_SEED_DEMO` | `1`/`true` enables seeding demo Identity principals on an empty Redis (disabled by default). |
 | `COOP_SECRETS_KEK` | Key-encryption key used to encrypt/decrypt agent `auth_secret` values. |
 | `COOP_RESULT_TTL_SECS` | Optional expiration (seconds) applied to `coop:result:{task_id}` keys. |
 

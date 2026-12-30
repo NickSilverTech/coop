@@ -13,17 +13,34 @@ use coop_a2a::http::{
     patch_fleet, put_fleet_member, whoami, AppState,
 };
 use coop_a2a::hub::HubService;
-use coop_domain::Fleet;
+use coop_a2a::temporal_fleet::TemporalConfig;
+use coop_domain::{Fleet, Principal, Role};
 use coop_identity::{ApiKeyDirectory, IdentityAuth, MtlsDirectory};
-use coop_temporal::TemporalConfig;
 use std::sync::{Arc, RwLock};
 
 fn state() -> AppState {
-    let auth = Arc::new(IdentityAuth::new(
-        ApiKeyDirectory::demo(),
-        None,
-        Some(MtlsDirectory::demo()),
-    ));
+    let mut keys = ApiKeyDirectory::new();
+    let entry = |id: &str, role: Role, fleets: &[&str]| Principal {
+        agent_id: id.into(),
+        tenant_id: "shared".into(),
+        roles: vec![role],
+        fleet_ids: fleets.iter().map(|s| (*s).into()).collect(),
+        status: Default::default(),
+        identity_revision: 0,
+    };
+    keys.register("operator-demo-key", entry("operator", Role::Operator, &[]));
+    keys.register("reader-demo-key", entry("reader", Role::Reader, &[]));
+    keys.register(
+        "gateway-service-key",
+        entry("coop-gateway", Role::Service, &["procurement"]),
+    );
+    keys.register("admin-demo-key", entry("coop-admin", Role::Admin, &[]));
+    let mut mtls = MtlsDirectory::new();
+    mtls.register(
+        "operator.agents.local",
+        entry("operator", Role::Operator, &[]),
+    );
+    let auth = Arc::new(IdentityAuth::new(keys, None, Some(mtls)));
     let fleets = Arc::new(RwLock::new(vec![]));
     AppState {
         public_url: "http://127.0.0.1:7090".into(),
@@ -107,6 +124,7 @@ async fn connect_rejects_reader() {
         for_agent: None,
         auth_style: None,
         default_tenant_id: None,
+        ..Default::default()
     };
     let res = connect_agent(State(state()), headers, Json(body))
         .await
@@ -129,6 +147,7 @@ async fn connect_rejects_operator_shared_secret() {
         for_agent: None,
         auth_style: None,
         default_tenant_id: None,
+        ..Default::default()
     };
     let res = connect_agent(State(state()), headers, Json(body))
         .await
@@ -167,6 +186,7 @@ async fn connect_updates_runtime_fleet() {
             for_agent: None,
             auth_style: None,
             default_tenant_id: None,
+            ..Default::default()
         }),
     )
     .await
@@ -401,7 +421,7 @@ async fn spawn_mock_mcp() -> (String, tokio::task::JoinHandle<()>) {
     let server = tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
-    (format!("http://{addr}"), server)
+    (format!("http://{addr}/mcp/"), server)
 }
 
 async fn smoke_mcp_connect_and_call(agent_id: &str, skill: &str, auth_style: Option<&str>) {
@@ -425,6 +445,7 @@ async fn smoke_mcp_connect_and_call(agent_id: &str, skill: &str, auth_style: Opt
                 for_agent: None,
                 auth_style: auth_style.map(str::to_string),
                 default_tenant_id: None,
+                ..Default::default()
             }),
         )
         .await
@@ -520,6 +541,7 @@ async fn smoke_mcp_a2a_denies_non_member_target() {
                 for_agent: None,
                 auth_style: Some("bearer".into()),
                 default_tenant_id: None,
+                ..Default::default()
             }),
         )
         .await
@@ -584,6 +606,7 @@ async fn live_mcp_pipeworx() {
                 for_agent: None,
                 auth_style: Some("bearer".into()),
                 default_tenant_id: None,
+                ..Default::default()
             }),
         )
         .await

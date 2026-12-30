@@ -2,7 +2,7 @@
 
 Single consolidated backlog across six workstreams (suggested seats: **A** = Hub + Temporal · **B** = LangGraph + Procurement · **C** = DevOps + Platform).
 
-Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [SECURITY_AND_DATA](./SECURITY_AND_DATA.md) · [WORKFLOWS](./WORKFLOWS.md) · [OPERATIONS](./OPERATIONS.md).
+Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [SECURITY_AND_DATA](./SECURITY_AND_DATA.md) · [WORKFLOWS](./WORKFLOWS.md) · [OPERATIONS](./OPERATIONS.md) · [MARKETING_SHARING](./MARKETING_SHARING.md).
 
 ---
 
@@ -13,7 +13,7 @@ Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [SECURITY_AND_DATA]
 - [ ] Optional: mint/return API key on `POST /agents/connect`
 - [ ] Default outbound Lindle `tenantId` from `principal.tenant_id`
 - [ ] Replace mock stdio MCP bridges (Kendrickjr / Zavora) with real HTTP bridges
-- [ ] Align or drop unrouted hops (`clutch.read`, Exa Discover)
+- [x] Align unrouted hops — `capability.journey` `1.discover` routes to `exa` / `web_search_exa` (caller supplies `query`; replaces unrouted `mas` / `clutch.read`)
 - [ ] Resolve `PROCESS` boundary: keep `temporal_fleet.rs` edge client in `coop-a2a` or extract to process service
 - [ ] Finish identity/fleet edge cases: per-tenant JWT/mTLS enforcement, single-use write approval tokens, open-question decisions (service scope encoding, signal actor vs delegation, OIDC ACR threshold)
 
@@ -65,21 +65,38 @@ Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [SECURITY_AND_DATA]
 
 ### Result store
 **Done:** Option A adopted (`coop:result:*` / `coop:run:*` in `coop-store`, hub + gateway write hooks, optional `COOP_RESULT_TTL_SECS`).
-- [ ] Read HTTP endpoints + AuthZ (`GET /results/{task_id}`, `GET /runs/{workflow_id}`)
+- [x] Read HTTP endpoints + AuthZ (`GET /results/{task_id}` needs `task:read`; `GET /runs/{workflow_id}` needs `fleet_run:read`). See [SECURITY_AND_DATA.md](./SECURITY_AND_DATA.md).
 - [ ] Optional spike: [Redis Iris](https://redis.io/iris/) Agent Memory / Lens vs custom keys ([SECURITY_AND_DATA.md §4](./SECURITY_AND_DATA.md))
 
 ### Exa.ai MCP (`https://mcp.exa.ai/mcp`)
-Preferred design: reuse `McpClient` (`id: "exa"`, `web_search_exa` / `web_fetch_exa`, dedicated `EXA_MCP_URL` + `EXA_API_KEY`; no `agent_run` or Discover hop in v0).
-- [ ] Add `AuthStyle::ApiKeyHeader` (`x-api-key`) in `coop-registry` / `coop-a2a`
-- [ ] Wire `exa_from_env()` + skills on Agent Card + RBAC read scope (`*.read` / `tool:invoke`)
-- [ ] Smoke test (mock MCP) + optional Discover hop later
+**Done:** connect-first `id=exa` via `POST /agents/connect` (`kind=mcp`, `auth_style=bearer`, empty secret allowed). Gateway does not boot-seed Exa. `EXA_MCP_URL` / `EXA_API_KEY` are connect-time only.
+- [x] Reuse `McpClient`. POST to the registered `base_url` as the complete MCP endpoint, preserving any trailing slash.
+- [x] Skills `web_search_exa` / `web_fetch_exa` use the default `task:execute` scope. All MCP connectors receive `X-Tenant-ID`.
+- [x] Mock smoke (`smoke_mcp_exa`); live smoke stays `#[ignore]`.
+- [x] `capability.journey` `1.discover` → `exa` / `web_search_exa`. Query comes from the caller (`steps["1.discover"].query` or shared `data.query`). Live `tools/list` schemas shape the args and require `query`.
+- [ ] Per-supplier Discover fan-out — deferred: it would send vendor names to a third party.
 
 ### Stack Overflow MCP (`mcp.stackoverflow.com`)
-Blocker: uses Stack Exchange OAuth (`npx mcp-remote`), 100 calls/day free tier. Prefer **Option A** (small OAuth-holding Streamable HTTP proxy) for spike; **Option B** (native OAuth + encrypted refresh in `coop-store`) if multiple OAuth MCPs appear. Tools: `so_search`, `get_content`.
-- [ ] Spike OAuth call + choose A (proxy) vs B (native OAuth)
-- [ ] Make `X-Tenant-ID` optional on MCP connector (Lindle-specific)
-- [ ] Connect recipe + document CC BY-SA attribution & 100/day limit + mock test
+**Deferred.** Login-gated beta for public developer Q&A. Not required for the current Coop demo: Lindle, procurement MCPs, and Exa already cover the knowledge path. Revisit after the hackathon if a later use needs Stack Overflow.
+- Blocker if revived: Stack Exchange OAuth, 100 calls/day, attribution, and terms that restrict storing results.
 
 ### Langfuse observability
 - **Done:** Optional Langfuse v4 OTEL spans for A2A, MCP, procurement hops, and HTTP 401/403 authorization denials; denial spans include only method, matched route template, and status ([OPERATIONS.md](./OPERATIONS.md)). Payloads are redacted; credentials and request headers are excluded.
 - [ ] Align with Lindle/YCA patterns (or choose Redis Iris Lens as single auditor)
+
+## 7. Open Agentic Web Submission & GTM Leftover
+
+Aligned with `PiotrZak/Lindle-vault` (`Initiatives/Coop/Open Agentic Web Office Hour FAQ (2026-12-17).md` and `Coop — Brief for Piotr.md` §7).
+
+### Pre-submit checklist (deadline **11 Jan 2027 16:00 UTC**, live **11–18 Jan**)
+- [ ] Run conformance tests from `cognizant-ai-labs/agentic-web` (`conformance/`)
+- [ ] Confirm the exact submitted URL serves `agent-manifest.json`
+- [ ] Verify BYOK works with any OpenAI-compatible endpoint (Otari, OpenAI, Anthropic) and fallback demo mode returns HTTP 200
+- [ ] Confirm visitor/judge LLM keys are sent straight from the browser to the provider/router and **never** to `coop-gateway`
+- [ ] Add a labelled persona switch (e.g., requester vs. approver) so one judge can test two-role flows
+- [ ] Highlight security & injection resistance (assurance/RBAC/fleet checks, Agent Customs guard) in the Devpost form
+- [ ] Record a <2 minute video of the real working site (English subtitles if non-English audio)
+
+### Post-submit leftover (not on hackathon critical path)
+- [ ] **Marketing docs Claude/MCP sharing:** isolate on a `marketing-docs` fleet using least-privilege `Reader`/`Consultant` principals and enforce vault `share-with` exclusions ([MARKETING_SHARING.md](./MARKETING_SHARING.md))
+- [ ] **GTM sandbox:** assessment (`/procurement-assessment`) + optional approximate scale counts → demo tenant slice → public Agent Card + time-boxed, skill-scoped API key → illustrative readout (`investigate` only; `negotiate` stays HITL or off; no real CLM/ERP uploads)

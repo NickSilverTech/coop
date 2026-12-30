@@ -132,9 +132,9 @@ impl AgentRegistry {
 pub fn build_backend(cfg: &coop_registry::AgentBackendConfig) -> Option<Arc<dyn AgentBackend>> {
     use coop_registry::AgentBackendKind;
     match cfg.kind {
-        AgentBackendKind::AgentsHttp => Some(Arc::new(
-            crate::adapters::lindle::AgentsHttpClient::new(cfg.clone()),
-        )),
+        AgentBackendKind::Lindle => Some(Arc::new(crate::adapters::lindle::AgentsHttpClient::new(
+            cfg.clone(),
+        ))),
         AgentBackendKind::Mcp => Some(Arc::new(crate::adapters::mcp::McpClient::new(cfg.clone()))),
         AgentBackendKind::A2aPeer => Some(Arc::new(crate::adapters::peer::A2aPeerClient::new(
             cfg.clone(),

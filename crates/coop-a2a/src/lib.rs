@@ -11,6 +11,7 @@ pub mod http;
 pub mod hub;
 pub mod models;
 pub mod observability;
+pub mod temporal_fleet;
 
 pub use adapters::client::A2aClient;
 pub use adapters::{lindle, mas, mcp, peer};

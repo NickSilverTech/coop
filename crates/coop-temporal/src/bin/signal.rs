@@ -23,16 +23,7 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    if !matches!(
-        std::env::var("COOP_ALLOW_DIRECT_TEMPORAL")
-            .ok()
-            .as_deref()
-            .map(str::trim)
-            .unwrap_or("")
-            .to_ascii_lowercase()
-            .as_str(),
-        "1" | "true" | "yes"
-    ) {
+    if !coop_temporal::env_flag("COOP_ALLOW_DIRECT_TEMPORAL") {
         anyhow::bail!(
             "Direct Temporal signal is disabled. Use POST /fleets/{{id}}/runs/{{id}}/signal on coop-gateway. \
 Set COOP_ALLOW_DIRECT_TEMPORAL=1 only for break-glass lab use."

@@ -413,6 +413,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "temporalio-client",
  "thiserror",
  "tokio",
  "tower-http 0.7.1",
@@ -440,10 +441,7 @@ dependencies = [
  "coop-domain",
  "http",
  "jsonwebtoken",
- "reqwest",
  "serde",
- "serde_json",
- "tracing",
 ]
 
 [[package]]
@@ -462,8 +460,6 @@ dependencies = [
  "anyhow",
  "coop-domain",
  "serde",
- "serde_json",
- "tracing",
 ]
 
 [[package]]
@@ -504,6 +500,7 @@ dependencies = [
  "temporalio-macros",
  "temporalio-sdk",
  "temporalio-workflow",
+ "thiserror",
  "tokio",
  "tracing",
  "tracing-subscriber",
