@@ -5,6 +5,7 @@ use crate::store::CoopStore;
 use anyhow::{Context, Result};
 use redis::AsyncCommands;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 /// Approximate stream trim (ops-tuned default from PLAN_REDIS).
@@ -28,6 +29,8 @@ pub struct AuditEvent {
 pub struct StoredResult {
     pub task_id: String,
     pub fleet_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_id: Option<String>,
     pub skill: Option<String>,
     pub target_agent: Option<String>,
     pub principal_id: Option<String>,
@@ -36,6 +39,10 @@ pub struct StoredResult {
     pub assurance: Option<String>,
     pub identity_revision: Option<u64>,
     pub fleet_revision: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
     pub artifact_json: String,
     /// Compact hop table for `procurement.sequence` (id / target_agent / skill / status).
     pub hops_json: Option<String>,
@@ -99,31 +106,140 @@ impl CoopStore {
         Ok(stream_id)
     }
 
-    // ── Results ────────────────────────────────────────────────────────
+    // ── Results (hybrid: metadata Hash + JSON payload keys + ZSET indexes) ─
 
     pub async fn put_result(&self, result: &StoredResult) -> Result<()> {
         let mut conn = self.manager();
-        let key = keys::result(&result.task_id);
-        let json = serde_json::to_string(result)?;
-        let mut pipe = redis::pipe();
-        pipe.set(&key, json);
-        if let Some(ttl) = self.result_ttl_secs() {
-            pipe.expire(&key, ttl as i64);
+        let meta_key = keys::result(&result.task_id);
+        let artifact_key = keys::result_artifact(&result.task_id);
+        let hops_key = keys::result_hops(&result.task_id);
+
+        let mut fields: Vec<(&str, String)> = vec![
+            ("task_id", result.task_id.clone()),
+            ("status", result.status.clone()),
+            ("created_at", result.created_at.to_string()),
+            ("has_hops", result.hops_json.is_some().to_string()),
+        ];
+        let opt_fields = [
+            ("fleet_id", result.fleet_id.as_deref()),
+            ("tenant_id", result.tenant_id.as_deref()),
+            ("skill", result.skill.as_deref()),
+            ("target_agent", result.target_agent.as_deref()),
+            ("principal_id", result.principal_id.as_deref()),
+            ("agent_id", result.agent_id.as_deref()),
+            ("assurance", result.assurance.as_deref()),
+            ("artifact_name", result.artifact_name.as_deref()),
+            ("mime_type", result.mime_type.as_deref()),
+        ];
+        for (k, v) in opt_fields {
+            if let Some(val) = v.filter(|s| !s.is_empty()) {
+                fields.push((k, val.to_string()));
+            }
         }
+        if let Some(rev) = result.identity_revision {
+            fields.push(("identity_revision", rev.to_string()));
+        }
+        if let Some(rev) = result.fleet_revision {
+            fields.push(("fleet_revision", rev.to_string()));
+        }
+
+        let mut pipe = redis::pipe();
+        let mut hset = redis::cmd("HSET");
+        hset.arg(&meta_key);
+        for (k, v) in &fields {
+            hset.arg(*k).arg(v);
+        }
+        pipe.add_command(hset);
+        pipe.set(&artifact_key, &result.artifact_json);
+        if let Some(hops) = &result.hops_json {
+            pipe.set(&hops_key, hops);
+        }
+        if let Some(ttl) = self.result_ttl_secs() {
+            let ttl = ttl as i64;
+            pipe.expire(&meta_key, ttl);
+            pipe.expire(&artifact_key, ttl);
+            if result.hops_json.is_some() {
+                pipe.expire(&hops_key, ttl);
+            }
+        }
+
+        let score = result.created_at as f64;
+        for (idx_key, enabled) in [
+            (
+                result.fleet_id.as_deref().map(keys::fleet_results),
+                result.fleet_id.is_some(),
+            ),
+            (
+                result.tenant_id.as_deref().map(keys::tenant_results),
+                result.tenant_id.is_some(),
+            ),
+            (
+                result.target_agent.as_deref().map(keys::agent_results),
+                result.target_agent.is_some(),
+            ),
+            (
+                result.skill.as_deref().map(keys::skill_results),
+                result.skill.is_some(),
+            ),
+        ] {
+            if enabled {
+                if let Some(k) = idx_key {
+                    pipe.zadd(k, &result.task_id, score);
+                }
+            }
+        }
+
         pipe.query_async::<()>(&mut conn)
             .await
-            .context("put result")?;
+            .context("put hybrid result")?;
         Ok(())
     }
 
     pub async fn get_result(&self, task_id: &str) -> Result<Option<StoredResult>> {
         let mut conn = self.manager();
-        let raw: Option<String> = conn
-            .get(keys::result(task_id))
+        let (meta, artifact_json, hops_json): (
+            HashMap<String, String>,
+            Option<String>,
+            Option<String>,
+        ) = redis::pipe()
+            .hgetall(keys::result(task_id))
+            .get(keys::result_artifact(task_id))
+            .get(keys::result_hops(task_id))
+            .query_async(&mut conn)
             .await
-            .context("get result")?;
-        raw.map(|s| serde_json::from_str(&s).context("parse result json"))
-            .transpose()
+            .context("get hybrid result")?;
+        if meta.is_empty() {
+            return Ok(None);
+        }
+        let get_opt = |k: &str| meta.get(k).cloned();
+        let get_u64 = |k: &str| meta.get(k).and_then(|v| v.parse::<u64>().ok());
+        Ok(Some(StoredResult {
+            task_id: get_opt("task_id").unwrap_or_else(|| task_id.to_string()),
+            fleet_id: get_opt("fleet_id"),
+            tenant_id: get_opt("tenant_id"),
+            skill: get_opt("skill"),
+            target_agent: get_opt("target_agent"),
+            principal_id: get_opt("principal_id"),
+            agent_id: get_opt("agent_id"),
+            status: get_opt("status").unwrap_or_else(|| "ok".into()),
+            assurance: get_opt("assurance"),
+            identity_revision: get_u64("identity_revision"),
+            fleet_revision: get_u64("fleet_revision"),
+            artifact_name: get_opt("artifact_name"),
+            mime_type: get_opt("mime_type"),
+            artifact_json: artifact_json.unwrap_or_else(|| "{}".into()),
+            hops_json,
+            created_at: get_u64("created_at").unwrap_or(0),
+        }))
+    }
+
+    /// Return newest-first `task_id`s from a result hierarchy ZSET index.
+    pub async fn list_result_ids(&self, index_key: &str, limit: isize) -> Result<Vec<String>> {
+        let mut conn = self.manager();
+        let stop = if limit <= 0 { -1 } else { limit - 1 };
+        conn.zrevrange(index_key, 0, stop)
+            .await
+            .context("list result ids")
     }
 
     // ── Runs ───────────────────────────────────────────────────────────

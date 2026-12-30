@@ -307,9 +307,28 @@ impl HubService {
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
         let hops_json = coop_recipes::hops_summary_json(&artifact_json);
+        let artifact_name = resp
+            .result
+            .as_ref()
+            .and_then(|r| r.pointer("/artifact/name"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
+        let mime_type = resp
+            .result
+            .as_ref()
+            .and_then(|r| r.pointer("/artifact/mime_type"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
+        let tenant_id = resp
+            .result
+            .as_ref()
+            .and_then(|r| r.pointer("/coop_trust/tenant_id"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
         let stored = coop_store::StoredResult {
             task_id: resp.id.clone(),
             fleet_id: fleet_decision.fleet_id.clone(),
+            tenant_id,
             skill: Some(skill.to_string()),
             target_agent: Some(target_id.to_string()),
             principal_id: Some(auth.principal.agent_id.clone()),
@@ -318,6 +337,8 @@ impl HubService {
             assurance: Some(auth.trust.as_str().to_string()),
             identity_revision: Some(auth.principal.identity_revision),
             fleet_revision: fleet_decision.fleet_revision,
+            artifact_name,
+            mime_type,
             artifact_json,
             hops_json,
             created_at,

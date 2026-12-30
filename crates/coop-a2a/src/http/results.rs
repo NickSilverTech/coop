@@ -177,6 +177,7 @@ mod tests {
         StoredResult {
             task_id: "task-1".into(),
             fleet_id: fleet_id.map(str::to_string),
+            tenant_id: Some("t".into()),
             skill: Some("web_search_exa".into()),
             target_agent: Some("exa".into()),
             principal_id: principal_id.map(str::to_string),
@@ -185,6 +186,8 @@ mod tests {
             assurance: None,
             identity_revision: None,
             fleet_revision: None,
+            artifact_name: Some("mcp_web_search_exa".into()),
+            mime_type: Some("application/json".into()),
             artifact_json: "{}".into(),
             hops_json: None,
             created_at: 0,
