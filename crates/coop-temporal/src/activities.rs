@@ -4,12 +4,11 @@
 use temporalio_macros::activities;
 use temporalio_sdk::activities::{ActivityContext, ActivityError};
 
-use crate::adapters::CoopHttpAdapter;
+use crate::adapters::{CoopGateway, CoopHttpAdapter};
 use serde_json::Value;
 
 use crate::domain::{Fleet, InvokeSkillArgs, RunSequenceArgs, SequenceStageResult};
 use crate::error::IntoActivityResult;
-use crate::ports::CoopGateway;
 
 #[derive(Clone)]
 pub struct CoopActivities {

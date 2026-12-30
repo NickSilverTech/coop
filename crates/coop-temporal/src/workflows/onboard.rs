@@ -5,11 +5,10 @@ use serde_json::{json, Value};
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult};
 
-use crate::activities::CoopActivities;
-use crate::domain::{
-    Fleet, GateCommand, GateDecisionKind, InvokeSkillArgs, PipelineStatus, GATE_TIMEOUT,
+use super::{
+    activity_opts, await_authorized_gate, invoke_skill, load_fleet, provision_activity_opts,
 };
-use crate::workflows::{activity_opts, provision_activity_opts};
+use crate::domain::{Fleet, GateCommand, PipelineStatus, GATE_TIMEOUT};
 
 pub const REVIEW_TENANT: &str = "onboard.review_tenant";
 pub const ONBOARDING_PROVISION: &str = "onboarding.provision";
@@ -52,6 +51,25 @@ impl TenantOnboardingInput {
         }
         m.insert("fleetId".into(), json!(&self.fleet_id));
         Value::Object(m)
+    }
+
+    fn result(
+        &self,
+        status: PipelineStatus,
+        tenant_id: Option<String>,
+        seed_summary: Option<Value>,
+        gate: Option<GateCommand>,
+    ) -> TenantOnboardingResult {
+        TenantOnboardingResult {
+            workflow_id: self.workflow_id(),
+            fleet_id: self.fleet_id.clone(),
+            run_key: self.run_key.clone(),
+            status,
+            tenant_id,
+            seed_tier: self.seed_tier.clone(),
+            seed_summary,
+            gate,
+        }
     }
 }
 
@@ -96,26 +114,16 @@ impl TenantOnboarding {
         let opts = activity_opts();
         let provision_opts = provision_activity_opts();
 
-        let fleet = ctx
-            .execute_activity(
-                CoopActivities::load_fleet,
-                input.fleet_id.clone(),
-                opts.clone(),
-            )
-            .await?;
+        let fleet = load_fleet(ctx, &input.fleet_id, &opts).await?;
         ctx.state_mut(|s| s.fleet = Some(fleet.clone()));
 
-        let provision = ctx
-            .execute_activity(
-                CoopActivities::invoke_skill,
-                InvokeSkillArgs {
-                    skill: ONBOARDING_PROVISION.into(),
-                    target_agent: "agents-http".into(),
-                    data: input.provision_data(),
-                },
-                provision_opts,
-            )
-            .await?;
+        let provision = invoke_skill(
+            ctx,
+            ONBOARDING_PROVISION,
+            input.provision_data(),
+            provision_opts,
+        )
+        .await?;
 
         let tenant_id = provision
             .get("tenantId")
@@ -142,90 +150,24 @@ impl TenantOnboarding {
             || provision.get("error").is_some()
             || (seed_summary.is_none() && !status_str.eq_ignore_ascii_case("ok"));
         if provision_failed {
-            return Ok(TenantOnboardingResult {
-                workflow_id: input.workflow_id(),
-                fleet_id: input.fleet_id.clone(),
-                run_key: input.run_key.clone(),
-                status: PipelineStatus::Rejected,
-                tenant_id,
-                seed_tier: input.seed_tier.clone(),
-                seed_summary: Some(provision),
-                gate: None,
-            });
+            return Ok(input.result(PipelineStatus::Rejected, tenant_id, Some(provision), None));
         }
 
         if input.auto_approve {
-            return Ok(TenantOnboardingResult {
-                workflow_id: input.workflow_id(),
-                fleet_id: input.fleet_id,
-                run_key: input.run_key,
-                status: PipelineStatus::Completed,
-                tenant_id,
-                seed_tier: input.seed_tier,
-                seed_summary,
-                gate: None,
-            });
+            return Ok(input.result(PipelineStatus::Completed, tenant_id, seed_summary, None));
         }
 
         ctx.state_mut(|s| s.pending_gate = Some(REVIEW_TENANT.into()));
-        loop {
-            let timed_out = temporalio_sdk::workflows::select! {
-                _ = ctx.timer(GATE_TIMEOUT) => true,
-                _ = ctx.wait_condition(|s| s.gate.is_some()) => false,
-            };
-            if timed_out {
-                ctx.state_mut(|s| s.pending_gate = None);
-                return Ok(TenantOnboardingResult {
-                    workflow_id: input.workflow_id(),
-                    fleet_id: input.fleet_id,
-                    run_key: input.run_key,
-                    status: PipelineStatus::TimedOut,
-                    tenant_id,
-                    seed_tier: input.seed_tier,
-                    seed_summary,
-                    gate: None,
-                });
-            }
-            let Some(gate) = ctx.state_mut(|s| s.gate.take()) else {
-                continue;
-            };
-            let gate = gate.normalize();
-            if !fleet.allows_member(&gate.actor) {
-                continue;
-            }
-            match gate.decision {
-                GateDecisionKind::Approve => {
-                    ctx.state_mut(|s| s.pending_gate = None);
-                    return Ok(TenantOnboardingResult {
-                        workflow_id: input.workflow_id(),
-                        fleet_id: input.fleet_id,
-                        run_key: input.run_key,
-                        status: PipelineStatus::Completed,
-                        tenant_id,
-                        seed_tier: input.seed_tier,
-                        seed_summary,
-                        gate: Some(gate),
-                    });
-                }
-                GateDecisionKind::Reject => {
-                    ctx.state_mut(|s| s.pending_gate = None);
-                    return Ok(TenantOnboardingResult {
-                        workflow_id: input.workflow_id(),
-                        fleet_id: input.fleet_id,
-                        run_key: input.run_key,
-                        status: PipelineStatus::Rejected,
-                        tenant_id,
-                        seed_tier: input.seed_tier,
-                        seed_summary,
-                        gate: Some(gate),
-                    });
-                }
-                GateDecisionKind::Changes => {
-                    // MVP: stay waiting for a later approve/reject signal.
-                    continue;
-                }
-            }
-        }
+        let (status, gate) = await_authorized_gate(
+            ctx,
+            &fleet,
+            GATE_TIMEOUT,
+            |s| s.gate.is_some(),
+            |s| s.gate.take(),
+            |s| s.pending_gate = None,
+        )
+        .await;
+        Ok(input.result(status, tenant_id, seed_summary, gate))
     }
 
     #[signal(name = "GateDecision")]

@@ -500,6 +500,7 @@ dependencies = [
  "temporalio-macros",
  "temporalio-sdk",
  "temporalio-workflow",
+ "thiserror",
  "tokio",
  "tracing",
  "tracing-subscriber",

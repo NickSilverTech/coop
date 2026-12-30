@@ -161,6 +161,8 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
   }'
 ```
 
+For sharing a read-only Claude-backed MCP endpoint against Lindle marketing docs on an isolated fleet (without sending raw Anthropic keys to Coop), see [MARKETING_SHARING.md](./MARKETING_SHARING.md).
+
 ---
 
 ## 4. How Trust Works (`AssuranceLevel`, RBAC & Fleet Roster)

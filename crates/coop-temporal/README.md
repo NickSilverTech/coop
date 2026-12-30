@@ -1,11 +1,44 @@
-# coop-temporal
+# `coop-temporal`
 
-Rust Temporal worker — **ContractPipeline** v1 (draft + gate).
+Temporal worker and durable workflow crate (Process BC) — owns `ContractPipeline`, `TenantOnboarding`, and `PrePilotAnalysis`, communicating with Coop solely through the `CoopGateway` port.
 
-```bash
-./scripts/up.sh && ./scripts/demo-draft.sh
+## Architecture (Clean Architecture + SOLID)
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ Binaries (src/bin/)                                      │
+│  • worker.rs   Registers workflows & CoopActivities      │
+│  • start.rs    CLI starter for workflow runs             │
+│  • signal.rs   CLI sender for GateDecision / AnswerBatch │
+└───────────────────────────┬──────────────────────────────┘
+                            │
+                            ▼
+┌──────────────────────────────────────────────────────────┐
+│ Workflows (src/workflows/)                               │
+│  • mod.rs       ContractPipeline + run_stage() + opts    │
+│  • onboard.rs   TenantOnboarding                         │
+│  • prepilot.rs  PrePilotAnalysis                         │
+└───────────────────────────┬──────────────────────────────┘
+                            │
+                            ▼
+┌──────────────────────────────────────────────────────────┐
+│ Domain & Errors (src/domain.rs, src/error.rs)            │
+│  • domain.rs   Fleet, GateCommand, GateStrategy, inputs  │
+│  • error.rs    Unified Error + retryable/non-retryable   │
+└───────────────────────────┬──────────────────────────────┘
+                            │
+                            ▼
+┌──────────────────────────────────────────────────────────┐
+│ Infrastructure (src/activities.rs, adapters.rs, lib.rs)  │
+│  • activities.rs  CoopActivities (Temporal Mediator)     │
+│  • adapters.rs    CoopGateway port + CoopHttpAdapter     │
+│  • lib.rs         connect(), env_flag(), public exports  │
+└──────────────────────────────────────────────────────────┘
 ```
 
-Fleet/company required on start: `--fleet-id` / `--company` (workflow input). Gate ACL = fleet membership; `GATE_TIMEOUT` + `pending_gate`; stage `idempotencyKey`.
-
-GCP: `.github/workflows/deploy.yml` (gateway + optional Temporal worker). See [OPERATIONS.md](../../docs/OPERATIONS.md).
+## Design Patterns Used
+- **Port & Adapter:** `CoopGateway` trait and `CoopHttpAdapter` live together in `adapters.rs`.
+- **Mediator:** `CoopActivities` bridges Temporal workflow execution to `CoopGateway` calls.
+- **Template Method / Saga:** `workflows/mod.rs` (`run_stage`) fixes the draft → gate → complete/reject/redo skeleton directly without an extra wrapper module.
+- **Strategy:** `GateCommand::strategy()` maps human gate decisions to `GateStrategy` transitions.
+- **Recipe Re-exports:** Shared hop recipes are re-exported directly from `coop-recipes` in `lib.rs`.
