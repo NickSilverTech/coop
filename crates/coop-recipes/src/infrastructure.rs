@@ -1,7 +1,10 @@
-//! MCP `tools/call` payload extraction and stub/error classification.
+//! Infrastructure layer — MCP `tools/call` payload extraction/classification
+//! and table-backed country / legal-suffix reference data.
 
 use crate::domain::{summarize_hops, HopQuality};
 use serde_json::Value;
+
+// ── MCP payload extraction & classification ────────────────────────────────
 
 pub fn coverage_countries(payload: &Value) -> Vec<String> {
     payload
@@ -179,6 +182,129 @@ pub fn hops_summary_json(artifact_json: &str) -> Option<String> {
         .or_else(|| v.get("hops"))?
         .as_array()?;
     serde_json::to_string(&summarize_hops(hops)).ok()
+}
+
+// ── Reference data (countries & legal-form suffixes) ───────────────────────
+
+/// Default ISO/code → display name mapping used by OCDS / procurement sinks.
+pub const DEFAULT_COUNTRIES: &[(&str, &str)] = &[
+    ("UR", "Uruguay"),
+    ("UY", "Uruguay"),
+    ("IT", "Italy"),
+    ("PL", "Poland"),
+    ("US", "United States"),
+    ("USA", "United States"),
+    ("DE", "Germany"),
+    ("HR", "Croatia"),
+    ("AR", "Argentina"),
+    ("MX", "Mexico"),
+    ("PE", "Peru"),
+    ("KE", "Kenya"),
+    ("GH", "Ghana"),
+    ("NG", "Nigeria"),
+    ("ZM", "Zambia"),
+    ("RW", "Rwanda"),
+    ("TZ", "Tanzania"),
+    ("TH", "Thailand"),
+    ("AL", "Albania"),
+    ("XK", "Kosovo"),
+    ("LR", "Liberia"),
+    ("GT", "Guatemala"),
+    ("HN", "Honduras"),
+    ("DO", "Dominican Republic"),
+];
+
+/// Table-backed country alias resolver.
+#[derive(Clone, Copy, Debug)]
+pub struct TableCountryResolver<'a> {
+    entries: &'a [(&'a str, &'a str)],
+}
+
+impl<'a> TableCountryResolver<'a> {
+    pub const fn new(entries: &'a [(&'a str, &'a str)]) -> Self {
+        Self { entries }
+    }
+
+    pub fn alias(&self, raw: &str) -> Option<String> {
+        let upper = raw.trim().to_ascii_uppercase();
+        self.entries
+            .iter()
+            .find(|(code, _)| code.eq_ignore_ascii_case(&upper))
+            .map(|(_, name)| (*name).to_string())
+    }
+
+    pub fn normalize(&self, raw: &str) -> Option<String> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        self.alias(trimmed).or_else(|| {
+            if trimmed.eq_ignore_ascii_case("XX") {
+                None
+            } else if trimmed.len() == 2 && trimmed.chars().all(|ch| ch.is_ascii_alphabetic()) {
+                Some(trimmed.to_ascii_uppercase())
+            } else {
+                Some(trimmed.to_string())
+            }
+        })
+    }
+}
+
+impl Default for TableCountryResolver<'static> {
+    fn default() -> Self {
+        Self::new(DEFAULT_COUNTRIES)
+    }
+}
+
+/// Default trailing legal-form suffixes stripped for fuzzy fallback searches.
+pub const DEFAULT_LEGAL_SUFFIXES: &[&str] = &[
+    " sp. z o.o.",
+    " sp. z o. o.",
+    " s.r.l.",
+    " srl",
+    " gmbh",
+    " llc",
+    " ltd",
+    " limited",
+    " ag",
+    " sa",
+    " sas",
+    " bv",
+    " plc",
+    " inc",
+    " inc.",
+    " co.",
+];
+
+/// Suffix-table-backed legal name normalizer.
+#[derive(Clone, Copy, Debug)]
+pub struct SuffixNameNormalizer<'a> {
+    suffixes: &'a [&'a str],
+    min_len: usize,
+}
+
+impl<'a> SuffixNameNormalizer<'a> {
+    pub const fn new(suffixes: &'a [&'a str], min_len: usize) -> Self {
+        Self { suffixes, min_len }
+    }
+
+    pub fn short_name(&self, name: &str) -> Option<String> {
+        let trimmed = name.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        self.suffixes.iter().find_map(|suffix| {
+            lower
+                .ends_with(suffix)
+                .then(|| trimmed[..trimmed.len() - suffix.len()].trim())
+                .filter(|short| short.len() >= self.min_len)
+                .map(str::to_string)
+        })
+    }
+}
+
+impl Default for SuffixNameNormalizer<'static> {
+    fn default() -> Self {
+        Self::new(DEFAULT_LEGAL_SUFFIXES, 3)
+    }
 }
 
 #[cfg(test)]
