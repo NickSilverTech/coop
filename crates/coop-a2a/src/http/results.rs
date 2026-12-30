@@ -1,7 +1,6 @@
 //! Result / run read HTTP — schema=2 `coop:result:*` / `coop:run:*` with AuthZ.
 
-use super::scope_gate::require_scope;
-use super::AppState;
+use super::{require_scope, AppState};
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
@@ -37,7 +36,7 @@ pub async fn get_result(
     }
     match store.get_result(&task_id).await {
         Ok(Some(r)) => {
-            if !can_read_result(&principal, &r, &s.fleets.read().expect("fleets")) {
+            if !s.with_fleets(|fleets| can_read_result(&principal, &r, fleets)) {
                 return (StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" })))
                     .into_response();
             }
@@ -86,7 +85,7 @@ pub async fn get_run(
     }
     match store.get_run(&workflow_id).await {
         Ok(Some(r)) => {
-            if !can_read_run(&principal, &r, &s.fleets.read().expect("fleets")) {
+            if !s.with_fleets(|fleets| can_read_run(&principal, &r, fleets)) {
                 return (StatusCode::FORBIDDEN, Json(json!({ "error": "forbidden" })))
                     .into_response();
             }

@@ -7,4 +7,5 @@ description = "Shared procurement hop recipes (journey what — not when)"
 
 [dependencies]
 anyhow.workspace = true
+coop-domain = { path = "../coop-domain" }
 serde_json.workspace = true

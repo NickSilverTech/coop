@@ -1,8 +1,8 @@
 //! Fleet Temporal control — start / signal / status (PLAN_ONBOARDING T5 MVP).
 
-use crate::auth_audit::audit_decision;
 use crate::http::AppState;
 use crate::hub::HubService;
+use crate::models::audit_decision;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
@@ -492,7 +492,7 @@ async fn require_fleet_op(
     Box<axum::response::Response>,
 > {
     let (principal, evidence, _decision) =
-        crate::http::scope_gate::authorize_scope(&s.auth, headers, scope, "fleet.run.scope")
+        crate::http::authorize_scope(&s.auth, headers, scope, "fleet.run.scope")
             .await
             .map_err(Box::new)?;
     match s

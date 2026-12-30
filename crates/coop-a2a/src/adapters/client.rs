@@ -15,7 +15,7 @@ pub struct A2aClient {
 impl A2aClient {
     pub fn new(base_url: impl Into<String>, bearer: impl Into<String>) -> Self {
         Self {
-            http: Client::new(),
+            http: super::http_base::shared_http(),
             base_url: base_url.into().trim_end_matches('/').to_string(),
             bearer: bearer.into(),
         }

@@ -8,6 +8,7 @@ use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::Router;
 use clap::Parser;
+use coop_a2a::agent_backend::{connect_backends, mcp_bindings_from_registry};
 use coop_a2a::http::{
     a2a_rpc, agent_card, connect_agent, create_fleet, create_principal, delete_fleet_member,
     get_fleet, get_principal, get_result, get_run, health, list_fleets, mint_api_credential,
@@ -15,7 +16,6 @@ use coop_a2a::http::{
 };
 use coop_a2a::hub::HubService;
 use coop_a2a::observability::{observe_root_if, SpanAttrs};
-use coop_a2a::registry_http::{connect_backends, mcp_bindings_from_registry};
 use coop_a2a::temporal_fleet::{self, TemporalConfig};
 use coop_store::bootstrap;
 use serde_json::json;
@@ -123,7 +123,6 @@ async fn main() -> Result<()> {
         public_url: format!("http://{}", args.addr),
         hub,
         auth,
-        fleets,
         mcp: Arc::new(RwLock::new(mcp)),
         store: Some(boot.store),
         connect_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -192,7 +191,7 @@ mod tests {
     use super::*;
     use axum::body::to_bytes;
     use axum::extract::State;
-    use axum::http::{HeaderMap, HeaderValue, StatusCode};
+    use axum::http::{HeaderMap, HeaderValue};
     use axum::response::IntoResponse;
     use axum::Json;
     use coop_a2a::agent_backend::AgentRegistry;
@@ -207,7 +206,6 @@ mod tests {
         assert!(!is_authorization_denial(StatusCode::BAD_REQUEST));
         assert!(!is_authorization_denial(StatusCode::INTERNAL_SERVER_ERROR));
     }
-
     fn test_auth() -> Arc<IdentityAuth> {
         use coop_domain::{Principal, Role};
         let mut keys = ApiKeyDirectory::new();
@@ -244,7 +242,6 @@ mod tests {
             public_url: "http://127.0.0.1:7090".into(),
             hub: HubService::new(auth.clone(), AgentRegistry::default(), fleets.clone()),
             auth,
-            fleets,
             mcp: Arc::new(RwLock::new(vec![])),
             store: None,
             connect_lock: Arc::new(tokio::sync::Mutex::new(())),

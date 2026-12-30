@@ -92,3 +92,23 @@ pub fn message_from_params(params: &serde_json::Value) -> Message {
         parts: vec![],
     })
 }
+
+/// Emit an application audit log for an authorization decision.
+pub fn audit_decision(event: &str, d: &coop_domain::AuthorizationDecision) {
+    let reason = d.reason.map(|r| r.as_str());
+    if d.allowed {
+        tracing::info!(
+            event, allowed = true, principal_id = %d.principal_id, agent_id = ?d.agent_id,
+            fleet_id = ?d.fleet_id, fleet_revision = ?d.fleet_revision,
+            identity_revision = ?d.identity_revision, assurance = %d.assurance.as_str(),
+            permissions = ?d.permissions_checked, "authz.decision"
+        );
+    } else {
+        tracing::warn!(
+            event, allowed = false, reason = ?reason, principal_id = %d.principal_id,
+            agent_id = ?d.agent_id, fleet_id = ?d.fleet_id, fleet_revision = ?d.fleet_revision,
+            identity_revision = ?d.identity_revision, assurance = %d.assurance.as_str(),
+            permissions = ?d.permissions_checked, "authz.decision"
+        );
+    }
+}
