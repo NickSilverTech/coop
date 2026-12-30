@@ -205,3 +205,14 @@ variable "service_memory" {
   type        = string
   default     = "512Mi"
 }
+
+variable "enabled_apis" {
+  description = "Google APIs to enable in the project (never disabled on destroy)"
+  type        = set(string)
+  default = [
+    "run.googleapis.com",
+    "artifactregistry.googleapis.com",
+    "secretmanager.googleapis.com",
+    "iam.googleapis.com",
+  ]
+}
