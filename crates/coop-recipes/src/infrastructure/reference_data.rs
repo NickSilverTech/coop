@@ -28,7 +28,7 @@ pub const DEFAULT_COUNTRIES: &[(&str, &str)] = &[
     ("DO", "Dominican Republic"),
 ];
 
-/// Table-backed [`CountryResolver`].
+/// Table-backed country alias resolver.
 #[derive(Clone, Copy, Debug)]
 pub struct TableCountryResolver<'a> {
     entries: &'a [(&'a str, &'a str)],
@@ -90,7 +90,7 @@ pub const DEFAULT_LEGAL_SUFFIXES: &[&str] = &[
     " co.",
 ];
 
-/// Suffix-table-backed [`NameNormalizer`].
+/// Suffix-table-backed legal name normalizer.
 #[derive(Clone, Copy, Debug)]
 pub struct SuffixNameNormalizer<'a> {
     suffixes: &'a [&'a str],
@@ -105,15 +105,13 @@ impl<'a> SuffixNameNormalizer<'a> {
     pub fn short_name(&self, name: &str) -> Option<String> {
         let trimmed = name.trim();
         let lower = trimmed.to_ascii_lowercase();
-        for suffix in self.suffixes {
-            if lower.ends_with(suffix) {
-                let short = trimmed[..trimmed.len() - suffix.len()].trim();
-                if short.len() >= self.min_len {
-                    return Some(short.to_string());
-                }
-            }
-        }
-        None
+        self.suffixes.iter().find_map(|suffix| {
+            lower
+                .ends_with(suffix)
+                .then(|| trimmed[..trimmed.len() - suffix.len()].trim())
+                .filter(|short| short.len() >= self.min_len)
+                .map(str::to_string)
+        })
     }
 }
 

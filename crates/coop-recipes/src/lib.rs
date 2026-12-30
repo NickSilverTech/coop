@@ -1,11 +1,10 @@
 //! Shared workflow hop recipes — journey *what* (not *when*).
 //!
-//! Structured with workflow-agnostic DDD + SOLID layers so any domain
-//! (procurement, finance, compliance, custom JSON workflows) plugs in cleanly:
-//! - [`domain`] — value objects, invariants, and object-safe ports (`RecipeCatalog`, `CountryResolver`, `PayloadExtractor`, `PayloadClassifier`)
-//! - [`application`] — `StaticCatalog`, `DynamicCatalog`, `CompositeCatalog`, `SequenceResolver`, `BriefingEngine`
-//! - [`infrastructure`] — MCP envelope extraction/classification & data-driven reference tables
-//! - [`procurement`] — built-in procurement recipe catalog & rules
+//! Structured with Clean Architecture layers:
+//! - [`domain`] — value objects, invariants, and outcome/schema rules
+//! - [`application`] — `StaticCatalog`, `SequenceResolver`, `BriefingEngine`
+//! - [`infrastructure`] — MCP envelope extraction/classification & reference tables
+//! - [`procurement`] — built-in procurement recipe catalog & rule presets
 //!
 //! Root-level helpers keep default-wired procurement/MCP ergonomics for `coop-temporal` and `coop-a2a`.
 //!

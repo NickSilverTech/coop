@@ -148,20 +148,15 @@ pub struct QualityCounts {
 
 impl QualityCounts {
     pub fn record(&mut self, hop: &Value) {
-        if HopStatus::from_value(hop) == Some(HopStatus::Skipped) {
+        let status = HopStatus::from_value(hop);
+        if status == Some(HopStatus::Skipped) {
             self.skipped += 1;
             return;
         }
-        if let Some(q) = HopQuality::from_value(hop) {
-            match q {
-                HopQuality::Real => self.real += 1,
-                HopQuality::Stubbed => self.stubbed += 1,
-                HopQuality::Failed => self.failed += 1,
-                HopQuality::AwaitingApproval => self.awaiting_approval += 1,
-            }
-            return;
-        }
-        match HopStatus::from_value(hop) {
+        let effective = HopQuality::from_value(hop)
+            .map(HopQuality::to_hop_status)
+            .or(status);
+        match effective {
             Some(HopStatus::Ok) => self.real += 1,
             Some(HopStatus::Stubbed) => self.stubbed += 1,
             Some(HopStatus::Skipped) => self.skipped += 1,

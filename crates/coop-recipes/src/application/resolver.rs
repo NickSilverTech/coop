@@ -57,7 +57,7 @@ impl<'a> SequenceResolver<'a> {
     }
 }
 
-/// Parse hop descriptors from JSON (shared by injected `sequence[]` and [`crate::application::DynamicCatalog`]).
+/// Parse hop descriptors from JSON (used for caller-injected `sequence[]`).
 pub fn parse_hops(arr: &[Value]) -> Result<Vec<SequenceHop>> {
     let mut out = Vec::with_capacity(arr.len());
     for (i, row) in arr.iter().enumerate() {
