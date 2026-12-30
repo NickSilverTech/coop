@@ -228,7 +228,7 @@ impl HubService {
             {
                 Ok(mut resp) => {
                     attach_trust(&mut resp, auth, &target_id, &req);
-                    self.persist_result(auth, skill, &target_id, &fleet_decision, &resp);
+                    self.persist_result(auth, skill, &target_id, &fleet_decision, &req, &resp);
                     if let Some(err) = &resp.error {
                         sink.set_error(err.message.clone());
                         sink.set_output(json!({
@@ -260,6 +260,7 @@ impl HubService {
         skill: &str,
         target_id: &str,
         fleet_decision: &AuthorizationDecision,
+        req: &JsonRpcRequest,
         resp: &JsonRpcResponse,
     ) {
         let Some(store) = &self.store else {
@@ -325,17 +326,19 @@ impl HubService {
             .and_then(|r| r.pointer("/coop_trust/tenant_id"))
             .and_then(|v| v.as_str())
             .map(str::to_string);
-        let workflow_id = resp
-            .result
-            .as_ref()
-            .and_then(|r| {
-                r.pointer("/artifact/data/workflow_id")
-                    .or_else(|| r.pointer("/artifact/data/workflowId"))
-                    .or_else(|| r.pointer("/artifact/data/run_id"))
-                    .or_else(|| r.pointer("/artifact/data/runId"))
-            })
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
+        let workflow_id = message_data_field(req, &["workflow_id", "workflowId", "run_id", "runId"])
+            .or_else(|| {
+                resp.result
+                    .as_ref()
+                    .and_then(|r| {
+                        r.pointer("/artifact/data/workflow_id")
+                            .or_else(|| r.pointer("/artifact/data/workflowId"))
+                            .or_else(|| r.pointer("/artifact/data/run_id"))
+                            .or_else(|| r.pointer("/artifact/data/runId"))
+                    })
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            });
         let stored = coop_store::StoredResult {
             task_id: resp.id.clone(),
             workflow_id,
@@ -698,6 +701,20 @@ fn message_data_tenant(req: &JsonRpcRequest) -> Option<String> {
     let data = crate::models::message_from_params(&req.params).data_value()?;
     coop_recipes::tenant_from_data(&data)
         .or_else(|| data.get("data").and_then(coop_recipes::tenant_from_data))
+}
+
+fn message_data_field(req: &JsonRpcRequest, keys: &[&str]) -> Option<String> {
+    let data = crate::models::message_from_params(&req.params).data_value()?;
+    let lookup = |obj: &serde_json::Value| {
+        keys.iter().find_map(|k| {
+            obj.get(*k)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })
+    };
+    lookup(&data).or_else(|| data.get("data").and_then(lookup))
 }
 
 /// When principal is bound to a real tenant (not `shared`/empty), message `tenant_id` must match.
