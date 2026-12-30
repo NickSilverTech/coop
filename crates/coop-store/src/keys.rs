@@ -98,24 +98,12 @@ pub fn result_hops(task_id: &str) -> String {
     format!("coop:result:{task_id}:hops")
 }
 
-pub fn fleet_results(fleet_id: &str) -> String {
-    format!("coop:fleet:{fleet_id}:results")
-}
-
-pub fn tenant_results(tenant_id: &str) -> String {
-    format!("coop:tenant:{tenant_id}:results")
-}
-
-pub fn agent_results(agent_id: &str) -> String {
-    format!("coop:agent:{agent_id}:results")
-}
-
-pub fn skill_results(skill: &str) -> String {
-    format!("coop:skill:{skill}:results")
-}
-
 pub fn run(workflow_id: &str) -> String {
     format!("coop:run:{workflow_id}")
+}
+
+pub fn run_steps(workflow_id: &str) -> String {
+    format!("coop:run:{workflow_id}:steps")
 }
 
 // ── Audit / meta ──────────────────────────────────────────────────────

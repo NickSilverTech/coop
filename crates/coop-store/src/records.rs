@@ -28,6 +28,8 @@ pub struct AuditEvent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoredResult {
     pub task_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_id: Option<String>,
     pub fleet_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tenant_id: Option<String>,
@@ -106,10 +108,47 @@ impl CoopStore {
         Ok(stream_id)
     }
 
-    // ── Results (hybrid: metadata Hash + JSON payload keys + ZSET indexes) ─
+    // ── Results (one folder per workflow run, or standalone result key) ─
 
     pub async fn put_result(&self, result: &StoredResult) -> Result<()> {
         let mut conn = self.manager();
+        let mut pipe = redis::pipe();
+
+        // When part of a workflow run, group all steps under one folder:
+        //   coop:run:{workflow_id}        (HASH: run metadata)
+        //   coop:run:{workflow_id}:steps  (HASH: task_id -> full JSON incl. artifact)
+        if let Some(wf) = result.workflow_id.as_deref().filter(|s| !s.is_empty()) {
+            let run_key = keys::run(wf);
+            let steps_key = keys::run_steps(wf);
+            let step_json = serde_json::to_string(result)?;
+            let mut hset = redis::cmd("HSET");
+            hset.arg(&run_key)
+                .arg("workflow_id")
+                .arg(wf)
+                .arg("status")
+                .arg(&result.status)
+                .arg("updated_at")
+                .arg(result.created_at);
+            if let Some(fleet) = result.fleet_id.as_deref().filter(|s| !s.is_empty()) {
+                hset.arg("fleet_id").arg(fleet);
+            }
+            if let Some(tenant) = result.tenant_id.as_deref().filter(|s| !s.is_empty()) {
+                hset.arg("tenant_id").arg(tenant);
+            }
+            pipe.add_command(hset);
+            pipe.hset(&steps_key, &result.task_id, step_json);
+            if let Some(ttl) = self.result_ttl_secs() {
+                let ttl = ttl as i64;
+                pipe.expire(&run_key, ttl);
+                pipe.expire(&steps_key, ttl);
+            }
+            pipe.query_async::<()>(&mut conn)
+                .await
+                .context("put workflow step result")?;
+            return Ok(());
+        }
+
+        // Standalone /a2a call (no workflow_id): metadata Hash + raw JSON payload key(s).
         let meta_key = keys::result(&result.task_id);
         let artifact_key = keys::result_artifact(&result.task_id);
         let hops_key = keys::result_hops(&result.task_id);
@@ -143,7 +182,6 @@ impl CoopStore {
             fields.push(("fleet_revision", rev.to_string()));
         }
 
-        let mut pipe = redis::pipe();
         let mut hset = redis::cmd("HSET");
         hset.arg(&meta_key);
         for (k, v) in &fields {
@@ -160,32 +198,6 @@ impl CoopStore {
             pipe.expire(&artifact_key, ttl);
             if result.hops_json.is_some() {
                 pipe.expire(&hops_key, ttl);
-            }
-        }
-
-        let score = result.created_at as f64;
-        for (idx_key, enabled) in [
-            (
-                result.fleet_id.as_deref().map(keys::fleet_results),
-                result.fleet_id.is_some(),
-            ),
-            (
-                result.tenant_id.as_deref().map(keys::tenant_results),
-                result.tenant_id.is_some(),
-            ),
-            (
-                result.target_agent.as_deref().map(keys::agent_results),
-                result.target_agent.is_some(),
-            ),
-            (
-                result.skill.as_deref().map(keys::skill_results),
-                result.skill.is_some(),
-            ),
-        ] {
-            if enabled {
-                if let Some(k) = idx_key {
-                    pipe.zadd(k, &result.task_id, score);
-                }
             }
         }
 
@@ -215,6 +227,7 @@ impl CoopStore {
         let get_u64 = |k: &str| meta.get(k).and_then(|v| v.parse::<u64>().ok());
         Ok(Some(StoredResult {
             task_id: get_opt("task_id").unwrap_or_else(|| task_id.to_string()),
+            workflow_id: get_opt("workflow_id"),
             fleet_id: get_opt("fleet_id"),
             tenant_id: get_opt("tenant_id"),
             skill: get_opt("skill"),
@@ -233,13 +246,19 @@ impl CoopStore {
         }))
     }
 
-    /// Return newest-first `task_id`s from a result hierarchy ZSET index.
-    pub async fn list_result_ids(&self, index_key: &str, limit: isize) -> Result<Vec<String>> {
+    /// Fetch all step results stored under `coop:run:{workflow_id}:steps`.
+    pub async fn get_run_steps(&self, workflow_id: &str) -> Result<Vec<StoredResult>> {
         let mut conn = self.manager();
-        let stop = if limit <= 0 { -1 } else { limit - 1 };
-        conn.zrevrange(index_key, 0, stop)
+        let raw: HashMap<String, String> = conn
+            .hgetall(keys::run_steps(workflow_id))
             .await
-            .context("list result ids")
+            .context("get run steps")?;
+        let mut steps = Vec::with_capacity(raw.len());
+        for value in raw.into_values() {
+            steps.push(serde_json::from_str(&value).context("parse run step json")?);
+        }
+        steps.sort_by_key(|s: &StoredResult| s.created_at);
+        Ok(steps)
     }
 
     // ── Runs ───────────────────────────────────────────────────────────

@@ -325,8 +325,20 @@ impl HubService {
             .and_then(|r| r.pointer("/coop_trust/tenant_id"))
             .and_then(|v| v.as_str())
             .map(str::to_string);
+        let workflow_id = resp
+            .result
+            .as_ref()
+            .and_then(|r| {
+                r.pointer("/artifact/data/workflow_id")
+                    .or_else(|| r.pointer("/artifact/data/workflowId"))
+                    .or_else(|| r.pointer("/artifact/data/run_id"))
+                    .or_else(|| r.pointer("/artifact/data/runId"))
+            })
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
         let stored = coop_store::StoredResult {
             task_id: resp.id.clone(),
+            workflow_id,
             fleet_id: fleet_decision.fleet_id.clone(),
             tenant_id,
             skill: Some(skill.to_string()),

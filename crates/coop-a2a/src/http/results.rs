@@ -176,6 +176,7 @@ mod tests {
     ) -> StoredResult {
         StoredResult {
             task_id: "task-1".into(),
+            workflow_id: None,
             fleet_id: fleet_id.map(str::to_string),
             tenant_id: Some("t".into()),
             skill: Some("web_search_exa".into()),

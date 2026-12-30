@@ -100,10 +100,12 @@ async fn fleet_edges_grants_results_runs_schema() {
     assert!(got.has_fleet_scope(&fleet_id));
     assert!(got.identity_revision >= 1);
 
+    let wf_result = format!("proc:{}:exa:test", fleet_id);
     let task_id = format!("task-{}", nanos());
     store
         .put_result(&StoredResult {
             task_id: task_id.clone(),
+            workflow_id: Some(wf_result.clone()),
             fleet_id: Some(fleet_id.clone()),
             tenant_id: Some("acme".into()),
             skill: Some("echo".into()),
@@ -122,24 +124,14 @@ async fn fleet_edges_grants_results_runs_schema() {
         })
         .await
         .expect("put result");
-    let got_res = store
-        .get_result(&task_id)
+    let steps = store
+        .get_run_steps(&wf_result)
         .await
-        .expect("get result")
-        .expect("result present");
-    assert_eq!(got_res.tenant_id.as_deref(), Some("acme"));
-    assert_eq!(got_res.artifact_name.as_deref(), Some("echo"));
-    assert_eq!(got_res.artifact_json, r#"{"ok":true}"#);
-    assert!(store
-        .list_result_ids(&keys::fleet_results(&fleet_id), 10)
-        .await
-        .expect("list fleet results")
-        .contains(&task_id));
-    assert!(store
-        .list_result_ids(&keys::agent_results(&agent_id), 10)
-        .await
-        .expect("list agent results")
-        .contains(&task_id));
+        .expect("get run steps");
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].tenant_id.as_deref(), Some("acme"));
+    assert_eq!(steps[0].artifact_name.as_deref(), Some("echo"));
+    assert_eq!(steps[0].artifact_json, r#"{"ok":true}"#);
 
     let wf = format!("proc:{}:contract:test", fleet_id);
     store
