@@ -28,63 +28,63 @@ fn capability_matches_hop_table() {
     let h = stage_for(events::CAPABILITY_JOURNEY).unwrap();
     assert_eq!(h[0].id, "1.signal.suppliers");
     assert_eq!(h[0].target_agent, "mcp-lindle");
-    assert_eq!(h[4].id, "3.market.tenders");
-    assert!(h[4].foreach.is_some());
-    assert_eq!(h[4].target_agent, "pipeworx");
-    assert_eq!(h[5].id, "1.discover");
-    assert_eq!(h[5].target_agent, "exa");
-    assert_eq!(h[5].skill, "web_search_exa");
-    assert!(!h[5].write, "web search is read-only");
+    assert_eq!(h[3].id, "2.market.search");
+    assert!(h[3].foreach.is_some());
+    assert_eq!(h[3].target_agent, "exa");
+    assert_eq!(h[3].skill, "web_search_exa");
+    assert!(!h[3].write, "web search is read-only");
     assert_eq!(h.last().unwrap().id, "6.audit.runs");
 }
 
 #[test]
-fn mcp_pull_push_signal_then_foreach_ocds() {
+fn mcp_pull_push_signal_then_foreach_exa() {
     let h = mcp_pull_push();
-    assert_eq!(h.len(), 5);
+    assert_eq!(h.len(), 4);
     assert_eq!(h[0].skill, "list-all-suppliers");
     assert_eq!(h[1].skill, "top-risk-suppliers");
-    assert_eq!(h[3].skill, "oc_coverage");
-    assert!(h[4].foreach.is_some());
-    assert_eq!(h[4].skill, "oc_tender_search");
+    assert!(h[3].foreach.is_some());
+    assert_eq!(h[3].target_agent, "exa");
+    assert_eq!(h[3].skill, "web_search_exa");
     assert!(h.iter().all(|x| !x.human_gate));
 }
 
 #[test]
 fn risk_renewal_market_scan_hops() {
     let h = stage_for(events::RISK_RENEWAL_MARKET_SCAN).unwrap();
-    assert_eq!(h.len(), 5);
+    assert_eq!(h.len(), 4);
     assert_eq!(h[0].target_agent, "mcp-lindle");
     assert_eq!(h[0].skill, "list-all-suppliers");
     assert_eq!(h[1].skill, "top-risk-suppliers");
     assert_eq!(h[2].skill, "renewal-impact-analysis");
-    assert_eq!(h[3].target_agent, "pipeworx");
-    assert_eq!(h[3].skill, "oc_coverage");
-    assert!(h[4].foreach.is_some());
-    assert_eq!(h[4].skill, "oc_tender_search");
+    assert!(h[3].foreach.is_some());
+    assert_eq!(h[3].target_agent, "exa");
+    assert_eq!(h[3].skill, "web_search_exa");
 }
 
 #[test]
 fn tenant_scenarios_span_multiple_mcps() {
     let r = stage_for(events::TENANT_RENEWAL_WATCH).unwrap();
     assert_eq!(r[0].target_agent, "mcp-lindle");
-    assert!(r[4].foreach.is_some());
-    assert_eq!(r[4].target_agent, "pipeworx");
-    assert_eq!(r[6].target_agent, "mcp-enterprise-proc");
-    assert_eq!(r[8].target_agent, "mcp-zavora-proc");
+    assert!(r[3].foreach.is_some());
+    assert_eq!(r[3].target_agent, "exa");
+    assert_eq!(r[3].skill, "web_search_exa");
+    assert_eq!(r[5].target_agent, "mcp-enterprise-proc");
+    assert_eq!(r[7].target_agent, "mcp-zavora-proc");
 
     let risk = stage_for(events::TENANT_SUPPLIER_RISK).unwrap();
     assert!(risk[2].foreach.is_some());
     assert_eq!(risk[3].target_agent, "mcp-enterprise-proc");
     assert_eq!(risk[5].target_agent, "mcp-zavora-supplier");
     assert!(risk[7].foreach.is_some());
-    assert_eq!(risk[7].target_agent, "pipeworx");
+    assert_eq!(risk[7].target_agent, "exa");
+    assert_eq!(risk[7].skill, "web_search_exa");
 
     let conc = stage_for(events::TENANT_CONCENTRATION).unwrap();
-    assert!(conc[4].foreach.is_some());
-    assert_eq!(conc[4].skill, "oc_tender_search");
-    assert_eq!(conc[7].target_agent, "mcp-zavora-proc");
-    assert_eq!(conc[8].target_agent, "mcp-zavora-supplier");
+    assert!(conc[3].foreach.is_some());
+    assert_eq!(conc[3].target_agent, "exa");
+    assert_eq!(conc[3].skill, "web_search_exa");
+    assert_eq!(conc[5].target_agent, "mcp-zavora-proc");
+    assert_eq!(conc[6].target_agent, "mcp-zavora-supplier");
 
     let audit = stage_for(events::TENANT_OBLIGATION_AUDIT).unwrap();
     assert!(audit[3].foreach.is_some());

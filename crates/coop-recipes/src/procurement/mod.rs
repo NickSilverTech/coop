@@ -14,6 +14,7 @@ pub use recipes::{
 
 /// Canonical target agent ids referenced by procurement recipes.
 pub mod agents {
+    pub const EXA: &str = "exa";
     pub const LINDLE_HTTP: &str = "agents-http";
     pub const MAS: &str = "mas";
     pub const MCP_LINDLE: &str = "mcp-lindle";
