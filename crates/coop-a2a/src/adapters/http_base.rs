@@ -13,7 +13,8 @@ pub(crate) fn shared_http() -> Client {
     SHARED_HTTP
         .get_or_init(|| {
             Client::builder()
-                .timeout(Duration::from_secs(30))
+                // Allow slow backend skills (e.g. onboarding.provision) up to 300s.
+                .timeout(Duration::from_secs(300))
                 .build()
                 .unwrap_or_else(|_| Client::new())
         })
