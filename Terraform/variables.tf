@@ -106,6 +106,31 @@ variable "temporal_api_key_secret" {
   }
 }
 
+# --- JWT AuthN (gateway verifies, worker mints; set all three or none) ---
+
+variable "coop_jwt_issuer" {
+  description = "COOP_JWT_ISSUER (Lindle backend URL). Empty = JWT off."
+  type        = string
+  default     = "https://lindle-backend-ukddwnxkhq-lm.a.run.app"
+}
+
+variable "coop_jwt_audience" {
+  description = "COOP_JWT_AUDIENCE. Empty = JWT off."
+  type        = string
+  default     = "coop-a2a"
+}
+
+variable "coop_jwt_hs256_secret" {
+  description = "Secret Manager id for COOP_JWT_HS256_SECRET. Created and granted outside Terraform (not in secret_ids). Empty = JWT off."
+  type        = string
+  default     = "coop-jwt-hs256-secret"
+
+  validation {
+    condition     = (var.coop_jwt_issuer == "") == (var.coop_jwt_audience == "") && (var.coop_jwt_issuer == "") == (var.coop_jwt_hs256_secret == "")
+    error_message = "Set coop_jwt_issuer, coop_jwt_audience and coop_jwt_hs256_secret together (or all empty): the services reject partial JWT config."
+  }
+}
+
 # --- Temporal worker ---
 
 variable "temporal_worker_name" {
