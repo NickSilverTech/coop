@@ -105,10 +105,25 @@ pub(crate) async fn authorize_scope(
         })?;
     audit_decision(audit_event, &decision);
     if !decision.allowed {
-        return Err(json_error(
-            StatusCode::FORBIDDEN,
-            decision.reason.map(|r| r.as_str()).unwrap_or("denied"),
-        ));
+        return Err(denied_response(scope, &decision));
     }
     Ok((principal, evidence, decision))
+}
+
+fn denied_response(scope: Scope, decision: &AuthorizationDecision) -> Response {
+    let reason = decision.reason.map(|r| r.as_str()).unwrap_or("denied");
+    if decision.reason == Some(coop_domain::DenialReason::AssuranceInsufficient) {
+        return (
+            StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({
+                "error": reason,
+                "scope": scope.as_str(),
+                "actual_assurance": decision.assurance.as_str(),
+                "required_assurance": scope.min_assurance().as_str(),
+                "hint": "Authenticate with OAuth2/OIDC (medium) or mTLS (high), or use an active Admin principal.",
+            })),
+        )
+            .into_response();
+    }
+    json_error(StatusCode::FORBIDDEN, reason)
 }
