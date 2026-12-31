@@ -402,15 +402,14 @@ name = "coop-a2a"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "axum",
  "clap",
  "coop-domain",
  "coop-identity",
- "coop-recipes",
  "coop-registry",
  "coop-store",
  "coop-temporal",
- "http",
  "reqwest",
  "serde",
  "serde_json",
@@ -450,6 +449,7 @@ name = "coop-recipes"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "coop-domain",
  "serde_json",
 ]
 
@@ -492,6 +492,7 @@ dependencies = [
  "clap",
  "coop-recipes",
  "futures",
+ "jsonwebtoken",
  "reqwest",
  "serde",
  "serde_json",
@@ -512,11 +513,14 @@ name = "coop-tests"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
+ "axum",
  "coop-a2a",
  "coop-domain",
  "coop-identity",
  "coop-registry",
  "coop-store",
+ "coop-temporal",
  "http",
  "jsonwebtoken",
  "redis",

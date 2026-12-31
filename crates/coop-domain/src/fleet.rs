@@ -249,6 +249,200 @@ impl Fleet {
             }
         }
     }
+
+    /// Pure domain policy: authorize `principal` against a named `fleet_id`.
+    pub fn authorize_member(
+        fleets: &[Fleet],
+        principal: &crate::Principal,
+        fleet_id: &str,
+        assurance: crate::AssuranceLevel,
+        allow_open_when_empty: bool,
+    ) -> Result<crate::AuthorizationDecision, Box<crate::AuthorizationDecision>> {
+        let mapped = principal.mapped_agent_id().map(str::to_string);
+        if fleets.is_empty() {
+            return if allow_open_when_empty {
+                Ok(membership_allow(principal, mapped, assurance, None))
+            } else {
+                Err(Box::new(membership_deny(
+                    principal,
+                    mapped,
+                    assurance,
+                    crate::DenialReason::FleetNotFound,
+                    None,
+                )))
+            };
+        }
+        let Some(fleet) = fleets.iter().find(|f| f.id == fleet_id) else {
+            return Err(Box::new(membership_deny(
+                principal,
+                mapped,
+                assurance,
+                crate::DenialReason::FleetNotFound,
+                Some((fleet_id, None)),
+            )));
+        };
+        if !fleet.is_active() {
+            return Err(Box::new(membership_deny(
+                principal,
+                mapped,
+                assurance,
+                crate::DenialReason::FleetSuspended,
+                Some((&fleet.id, Some(fleet.revision))),
+            )));
+        }
+        if principal.has_fleet_scope(&fleet.id) {
+            return Ok(membership_allow(principal, mapped, assurance, Some(fleet)));
+        }
+        if fleet.is_empty_roster() {
+            return Err(Box::new(membership_deny(
+                principal,
+                mapped,
+                assurance,
+                crate::DenialReason::NotFleetMember,
+                Some((&fleet.id, Some(fleet.revision))),
+            )));
+        }
+        let Some(caller) = principal.mapped_agent_id() else {
+            return Err(Box::new(membership_deny(
+                principal,
+                None,
+                assurance,
+                crate::DenialReason::IdentityMappingMissing,
+                Some((&fleet.id, Some(fleet.revision))),
+            )));
+        };
+        if fleet.contains_active(caller) {
+            return Ok(membership_allow(
+                principal,
+                Some(caller.into()),
+                assurance,
+                Some(fleet),
+            ));
+        }
+        Err(Box::new(membership_deny(
+            principal,
+            Some(caller.into()),
+            assurance,
+            crate::DenialReason::NotFleetMember,
+            Some((&fleet.id, Some(fleet.revision))),
+        )))
+    }
+
+    /// Pure domain policy: authorize `principal` to reach `target_id` across `fleets`.
+    pub fn authorize_target(
+        fleets: &[Fleet],
+        principal: &crate::Principal,
+        target_id: &str,
+        assurance: crate::AssuranceLevel,
+        allow_open_when_empty: bool,
+    ) -> Result<crate::AuthorizationDecision, Box<crate::AuthorizationDecision>> {
+        let mapped = principal.mapped_agent_id().map(str::to_string);
+        if fleets.is_empty() {
+            return if allow_open_when_empty {
+                Ok(membership_allow(principal, mapped, assurance, None))
+            } else {
+                Err(Box::new(membership_deny(
+                    principal,
+                    mapped,
+                    assurance,
+                    crate::DenialReason::FleetNotFound,
+                    None,
+                )))
+            };
+        }
+        if let Some(fleet) = fleets.iter().find(|f| {
+            f.is_active()
+                && !f.is_empty_roster()
+                && principal.has_fleet_scope(&f.id)
+                && f.contains_active(target_id)
+        }) {
+            return Ok(membership_allow(principal, mapped, assurance, Some(fleet)));
+        }
+        let Some(caller) = principal.mapped_agent_id() else {
+            return Err(Box::new(membership_deny(
+                principal,
+                None,
+                assurance,
+                crate::DenialReason::IdentityMappingMissing,
+                None,
+            )));
+        };
+        if let Some(fleet) = fleets.iter().find(|f| {
+            f.is_active()
+                && !f.is_empty_roster()
+                && f.contains_active(caller)
+                && f.contains_active(target_id)
+        }) {
+            return Ok(membership_allow(
+                principal,
+                Some(caller.into()),
+                assurance,
+                Some(fleet),
+            ));
+        }
+        let reason = if fleets.iter().any(|f| {
+            f.is_active()
+                && (f.get(caller).is_some_and(|m| !m.is_active())
+                    || f.get(target_id).is_some_and(|m| !m.is_active()))
+        }) {
+            crate::DenialReason::NotFleetMember
+        } else if fleets
+            .iter()
+            .any(|f| f.contains(target_id) && !f.is_active())
+        {
+            crate::DenialReason::FleetSuspended
+        } else {
+            crate::DenialReason::NotFleetMember
+        };
+        Err(Box::new(membership_deny(
+            principal,
+            Some(caller.into()),
+            assurance,
+            reason,
+            None,
+        )))
+    }
+}
+
+fn membership_allow(
+    principal: &crate::Principal,
+    agent_id: Option<String>,
+    assurance: crate::AssuranceLevel,
+    fleet: Option<&Fleet>,
+) -> crate::AuthorizationDecision {
+    let d = crate::AuthorizationDecision::allow(
+        principal.agent_id.clone(),
+        agent_id,
+        assurance,
+        vec!["fleet:membership".into()],
+    )
+    .with_identity_revision(principal.identity_revision);
+    match fleet {
+        Some(f) => d.with_fleet(f.id.clone(), f.revision),
+        None => d,
+    }
+}
+
+fn membership_deny(
+    principal: &crate::Principal,
+    agent_id: Option<String>,
+    assurance: crate::AssuranceLevel,
+    reason: crate::DenialReason,
+    fleet: Option<(&str, Option<u64>)>,
+) -> crate::AuthorizationDecision {
+    let mut d = crate::AuthorizationDecision::deny(
+        principal.agent_id.clone(),
+        agent_id,
+        assurance,
+        reason,
+        vec!["fleet:membership".into()],
+    )
+    .with_identity_revision(principal.identity_revision);
+    if let Some((fleet_id, rev)) = fleet {
+        d.fleet_id = Some(fleet_id.to_string());
+        d.fleet_revision = rev;
+    }
+    d
 }
 
 #[cfg(test)]

@@ -127,13 +127,7 @@ pub fn search_result_empty(hop: &Value) -> bool {
         .is_some_and(|rows| rows.is_empty())
 }
 
-pub fn tenant_from_data(data: &Value) -> Option<String> {
-    ["tenant_id", "tenantId", "tenant"]
-        .iter()
-        .find_map(|key| data.get(*key).and_then(|v| v.as_str()))
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-}
+pub use coop_domain::tenant_from_data;
 
 fn looks_stub(s: &str, skill: &str) -> bool {
     s.starts_with("ok:") || (s.contains("ok:") && s.contains(skill))

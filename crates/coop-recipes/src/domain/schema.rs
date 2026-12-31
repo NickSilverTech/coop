@@ -2,51 +2,7 @@
 
 use serde_json::{Map, Value};
 
-/// Subset of a tool descriptor used to shape hop arguments.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ToolSchema {
-    pub properties: Vec<String>,
-    pub required: Vec<String>,
-    pub write: bool,
-}
-
-impl ToolSchema {
-    pub fn from_mcp_tool(tool: &Value) -> Option<Self> {
-        let name = tool.get("name").and_then(|v| v.as_str())?;
-        if name.is_empty() {
-            return None;
-        }
-        let properties = tool
-            .pointer("/inputSchema/properties")
-            .and_then(|v| v.as_object())
-            .map(|obj| obj.keys().cloned().collect())
-            .unwrap_or_default();
-        let required = tool
-            .pointer("/inputSchema/required")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let read_only = tool
-            .pointer("/annotations/readOnlyHint")
-            .and_then(|v| v.as_bool());
-        let destructive = tool
-            .pointer("/annotations/destructiveHint")
-            .and_then(|v| v.as_bool());
-        Some(Self {
-            properties,
-            required,
-            write: destructive == Some(true) || read_only == Some(false),
-        })
-    }
-
-    pub fn accepts(&self, key: &str) -> bool {
-        self.properties.iter().any(|k| k == key)
-    }
-}
+pub use coop_domain::ToolSchema;
 
 /// Rename `from` → `to` when schema accepts `to` and does not accept `from`.
 #[derive(Clone, Copy, Debug)]

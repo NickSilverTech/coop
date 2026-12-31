@@ -4,8 +4,6 @@ use coop_a2a::agent_backend::{AgentBackend, AgentRegistry};
 use coop_a2a::models::{JsonRpcRequest, JsonRpcResponse};
 use coop_registry::{AgentBackendConfig, AgentBackendKind, AuthStyle};
 use serde_json::json;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 struct StubAgent {
@@ -31,26 +29,25 @@ impl StubAgent {
     }
 }
 
+#[async_trait::async_trait]
 impl AgentBackend for StubAgent {
     fn config(&self) -> &AgentBackendConfig {
         &self.cfg
     }
 
-    fn ensure_ready(&self) -> Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + '_>> {
-        Box::pin(async { Ok(()) })
+    async fn ensure_ready(&self) -> anyhow::Result<()> {
+        Ok(())
     }
 
-    fn dispatch_skill<'a>(
-        &'a self,
-        skill: &'a str,
-        req: &'a JsonRpcRequest,
-    ) -> Pin<Box<dyn Future<Output = anyhow::Result<JsonRpcResponse>> + Send + 'a>> {
-        Box::pin(async move {
-            Ok(JsonRpcResponse::ok(
-                req.id.clone(),
-                json!({ "agent": self.cfg.id, "skill": skill }),
-            ))
-        })
+    async fn dispatch_skill(
+        &self,
+        skill: &str,
+        req: &JsonRpcRequest,
+    ) -> anyhow::Result<JsonRpcResponse> {
+        Ok(JsonRpcResponse::ok(
+            req.id.clone(),
+            json!({ "agent": self.cfg.id, "skill": skill }),
+        ))
     }
 }
 

@@ -1,13 +1,29 @@
 //! Runtime upstream registration (`POST /agents/connect`) — Registry BC.
 //! Authorized via Identity (`agent.register` permission; assurance step-up is P2).
 
-use crate::agent_backend::{AgentBackend, AgentRegistry};
+use crate::agent_backend::{build_backend, AgentBackend, AgentRegistry};
 use crate::card::McpBinding;
-use crate::registry_http::build_backend;
 use coop_domain::Fleet;
 use coop_registry::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
 use serde::Deserialize;
 use std::sync::Arc;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConnectError {
+    #[error("{0}")]
+    BadRequest(String),
+    #[error("upstream not ready: {0}")]
+    Upstream(String),
+}
+
+impl ConnectError {
+    pub fn status(&self) -> axum::http::StatusCode {
+        match self {
+            Self::BadRequest(_) => axum::http::StatusCode::BAD_REQUEST,
+            Self::Upstream(_) => axum::http::StatusCode::BAD_GATEWAY,
+        }
+    }
+}
 
 #[derive(Debug, Default, Deserialize)]
 pub struct ConnectRequest {
@@ -54,28 +70,24 @@ fn opt(s: Option<String>) -> Option<String> {
 }
 
 impl ConnectRequest {
-    fn into_config(self) -> Result<(AgentBackendConfig, Option<String>, Option<String>), String> {
-        let kind_name = self
-            .kind
-            .as_deref()
-            .unwrap_or("agents_http")
-            .trim()
-            .to_ascii_lowercase();
+    fn into_config(
+        self,
+    ) -> Result<(AgentBackendConfig, Option<String>, Option<String>), ConnectError> {
+        let kind = AgentBackendKind::parse(self.kind.as_deref().unwrap_or("agents_http").trim())
+            .map_err(ConnectError::BadRequest)?;
         let trimmed = self.base_url.trim();
-        // MCP base_url is the complete endpoint; preserve its path and trailing slash.
-        let base_url = if kind_name == "mcp" {
+        let base_url = if kind == AgentBackendKind::Mcp {
             trimmed.to_string()
         } else {
             trimmed.trim_end_matches('/').to_string()
         };
         if base_url.is_empty() {
-            return Err("base_url required".into());
+            return Err(ConnectError::BadRequest("base_url required".into()));
         }
         let secret = self.auth_secret.trim();
-        let kind = AgentBackendKind::parse(self.kind.as_deref().unwrap_or("agents_http"))?;
         // MCP may be anonymous (e.g. Pipeworx OCDS); other kinds need a secret.
         if secret.is_empty() && kind != AgentBackendKind::Mcp {
-            return Err("auth_secret required".into());
+            return Err(ConnectError::BadRequest("auth_secret required".into()));
         }
         let mut cfg = AgentBackendConfig::new(kind, opt(self.id), base_url, secret);
         if kind == AgentBackendKind::Mcp {
@@ -97,35 +109,38 @@ impl ConnectRequest {
     }
 }
 
-fn parse_mcp_auth_style(raw: Option<&str>) -> Result<AuthStyle, String> {
+fn parse_mcp_auth_style(raw: Option<&str>) -> Result<AuthStyle, ConnectError> {
     match raw.map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(AuthStyle::McpSecret),
         Some(s) if s.eq_ignore_ascii_case("bearer") => Ok(AuthStyle::Bearer),
         Some(s) if s.eq_ignore_ascii_case("mcp_secret") || s.eq_ignore_ascii_case("mcp-secret") => {
             Ok(AuthStyle::McpSecret)
         }
-        Some(other) => Err(format!(
+        Some(other) => Err(ConnectError::BadRequest(format!(
             "unsupported auth_style `{other}` (use bearer or mcp_secret)"
-        )),
+        ))),
     }
 }
 
 /// Parse + health-check (no shared locks).
-pub async fn prepare(req: ConnectRequest) -> Result<Prepared, String> {
+pub async fn prepare(req: ConnectRequest) -> Result<Prepared, ConnectError> {
     let (mut cfg, fleet_id, for_agent) = req.into_config()?;
-    let mut backend = build_backend(&cfg).ok_or("kind cannot be connected")?;
+    let mut backend = build_backend(&cfg)
+        .ok_or_else(|| ConnectError::BadRequest("kind cannot be connected".into()))?;
     backend
         .ensure_ready()
         .await
-        .map_err(|e| format!("upstream not ready: {e}"))?;
+        .map_err(|e| ConnectError::Upstream(e.to_string()))?;
     if cfg.kind == AgentBackendKind::Mcp {
         let discovered = backend
             .list_mcp_tools()
             .await
-            .map_err(|e| format!("upstream not ready: MCP tools/list: {e}"))?
+            .map_err(|e| ConnectError::Upstream(format!("MCP tools/list: {e}")))?
             .unwrap_or_default();
         if discovered.is_empty() {
-            return Err("upstream not ready: MCP tools/list returned no tools".into());
+            return Err(ConnectError::Upstream(
+                "MCP tools/list returned no tools".into(),
+            ));
         }
         cfg.skills = if cfg.skills.is_empty() {
             discovered
@@ -136,9 +151,12 @@ pub async fn prepare(req: ConnectRequest) -> Result<Prepared, String> {
                 .collect()
         };
         if cfg.skills.is_empty() {
-            return Err("none of the requested MCP skills exist on the server".into());
+            return Err(ConnectError::BadRequest(
+                "none of the requested MCP skills exist on the server".into(),
+            ));
         }
-        backend = build_backend(&cfg).ok_or("kind cannot be connected")?;
+        backend = build_backend(&cfg)
+            .ok_or_else(|| ConnectError::BadRequest("kind cannot be connected".into()))?;
     }
     Ok(Prepared {
         backend,

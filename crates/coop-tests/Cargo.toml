@@ -8,11 +8,14 @@ description = "Coop test layer — domain / registry / identity / a2a coverage"
 
 [dependencies]
 anyhow.workspace = true
+async-trait = "0.1"
+axum.workspace = true
 coop-registry = { path = "../coop-registry" }
 coop-a2a = { path = "../coop-a2a" }
 coop-domain = { path = "../coop-domain" }
 coop-identity = { path = "../coop-identity" }
 coop-store = { path = "../coop-store" }
+coop-temporal = { path = "../coop-temporal" }
 http.workspace = true
 jsonwebtoken.workspace = true
 redis = { version = "0.27", default-features = false, features = ["tokio-comp", "connection-manager"] }

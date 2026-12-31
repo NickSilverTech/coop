@@ -135,6 +135,35 @@ pub fn security_for_auth(jwt: bool, mtls: bool) -> Vec<SecurityRequirement> {
     s
 }
 
+/// Build the gateway's A2A Agent Card from registered agents, auth config, and MCP bindings.
+pub fn build_card(
+    public_url: &str,
+    agents: &crate::agent_backend::AgentRegistry,
+    auth: &coop_identity::IdentityAuth,
+    mcp: &[McpBinding],
+) -> AgentCard {
+    AgentCard {
+        name: "coop-gateway".into(),
+        description: "Auth hub — route A2A to registered agent adapters.".into(),
+        url: public_url.into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        skills: agents
+            .skill_catalog()
+            .into_iter()
+            .map(|(id, via)| Skill {
+                name: id.clone(),
+                description: format!("via agent `{via}`"),
+                scopes: coop_registry::for_skill(&id).into_iter().collect(),
+                id,
+            })
+            .collect(),
+        security: security_for_auth(auth.jwt_enabled(), auth.mtls_enabled()),
+        capabilities: AgentCapabilities {
+            extensions: mcp.iter().map(McpBinding::to_extension).collect(),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

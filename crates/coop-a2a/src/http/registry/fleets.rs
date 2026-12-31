@@ -1,7 +1,6 @@
 //! Registry HTTP — fleet roster read + lifecycle (Registry BC).
 
-use super::super::scope_gate::require_scope;
-use super::super::{json_error, AppState};
+use super::super::{json_error, require_scope, AppState};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
@@ -112,26 +111,17 @@ pub async fn create_fleet(
     if let Err(msg) = validate_fleet_id(&id) {
         return json_error(StatusCode::BAD_REQUEST, msg);
     }
-    // Optional create-only precondition.
-    if let Some(expected) = parse_if_match(&headers) {
-        if expected != 0 {
-            return (
-                StatusCode::PRECONDITION_FAILED,
-                Json(serde_json::json!({
-                    "error": "if_match_must_be_0_on_create",
-                    "if_match": expected
-                })),
-            )
-                .into_response();
-        }
+    if let Some(expected) = parse_if_match(&headers).filter(|&v| v != 0) {
+        return json_response(
+            StatusCode::PRECONDITION_FAILED,
+            serde_json::json!({ "error": "if_match_must_be_0_on_create", "if_match": expected }),
+        );
     }
-
     if load_fleet(&s, &id).await.ok().flatten().is_some() {
-        return (
+        return json_response(
             StatusCode::CONFLICT,
-            Json(serde_json::json!({ "error": "fleet_exists", "id": id })),
-        )
-            .into_response();
+            serde_json::json!({ "error": "fleet_exists", "id": id }),
+        );
     }
 
     let mut fleet = Fleet::new(&id);
@@ -178,20 +168,16 @@ pub async fn patch_fleet(
     Path(id): Path<String>,
     Json(body): Json<PatchFleetBody>,
 ) -> impl IntoResponse {
-    let (principal, _ev, _decision) =
-        match require_scope(&s, &headers, Scope::FleetManage, "fleet.patch").await {
+    let (principal, mut fleet) =
+        match load_mutable_fleet(&s, &headers, Scope::FleetManage, "fleet.patch", &id).await {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-    let mut fleet = match load_fleet_for_mutation(&s, &principal, &headers, &id).await {
-        Ok(f) => f,
-        Err(resp) => return resp,
-    };
 
     let mut changed = false;
     if let Some(name) = body.name {
         let name = name.trim().to_string();
-        let next = if name.is_empty() { None } else { Some(name) };
+        let next = (!name.is_empty()).then_some(name);
         if fleet.name != next {
             fleet.name = next;
             changed = true;
@@ -203,14 +189,10 @@ pub async fn patch_fleet(
             "suspended" => FleetStatus::Suspended,
             "archived" => FleetStatus::Archived,
             other => {
-                return (
+                return json_response(
                     StatusCode::BAD_REQUEST,
-                    Json(serde_json::json!({
-                        "error": "invalid_status",
-                        "status": other
-                    })),
-                )
-                    .into_response();
+                    serde_json::json!({ "error": "invalid_status", "status": other }),
+                );
             }
         };
         if fleet.status != status {
@@ -226,12 +208,8 @@ pub async fn patch_fleet(
         return resp;
     }
     tracing::info!(
-        event = "fleet.updated",
-        actor = %principal.agent_id,
-        fleet_id = %fleet.id,
-        revision = fleet.revision,
-        status = %fleet.status.as_str(),
-        "fleet.mutation"
+        event = "fleet.updated", actor = %principal.agent_id, fleet_id = %fleet.id,
+        revision = fleet.revision, status = %fleet.status.as_str(), "fleet.mutation"
     );
     Json(serde_json::json!(fleet)).into_response()
 }
@@ -243,14 +221,16 @@ pub async fn put_fleet_member(
     Path((id, agent)): Path<(String, String)>,
     body: Option<Json<UpsertMemberBody>>,
 ) -> impl IntoResponse {
-    let (principal, _ev, _decision) =
-        match require_scope(&s, &headers, Scope::FleetMemberManage, "fleet.member.put").await {
-            Ok(v) => v,
-            Err(resp) => return resp,
-        };
-
-    let mut fleet = match load_fleet_for_mutation(&s, &principal, &headers, &id).await {
-        Ok(f) => f,
+    let (principal, mut fleet) = match load_mutable_fleet(
+        &s,
+        &headers,
+        Scope::FleetMemberManage,
+        "fleet.member.put",
+        &id,
+    )
+    .await
+    {
+        Ok(v) => v,
         Err(resp) => return resp,
     };
 
@@ -290,20 +270,16 @@ pub async fn delete_fleet_member(
     headers: HeaderMap,
     Path((id, agent)): Path<(String, String)>,
 ) -> impl IntoResponse {
-    let (principal, _ev, _decision) = match require_scope(
+    let (principal, mut fleet) = match load_mutable_fleet(
         &s,
         &headers,
         Scope::FleetMemberManage,
         "fleet.member.delete",
+        &id,
     )
     .await
     {
         Ok(v) => v,
-        Err(resp) => return resp,
-    };
-
-    let mut fleet = match load_fleet_for_mutation(&s, &principal, &headers, &id).await {
-        Ok(f) => f,
         Err(resp) => return resp,
     };
 
@@ -323,38 +299,6 @@ pub async fn delete_fleet_member(
     Json(serde_json::json!(fleet)).into_response()
 }
 
-async fn load_fleet_for_mutation(
-    s: &AppState,
-    principal: &Principal,
-    headers: &HeaderMap,
-    id: &str,
-) -> Result<Fleet, axum::response::Response> {
-    require_fleet_grant(principal, id)?;
-    let fleet = load_fleet(s, id)
-        .await?
-        .ok_or_else(|| json_error(StatusCode::NOT_FOUND, "fleet_not_found"))?;
-    require_if_match(headers, fleet.revision)?;
-    Ok(fleet)
-}
-
-fn require_fleet_grant(
-    principal: &Principal,
-    fleet_id: &str,
-) -> Result<(), axum::response::Response> {
-    if principal.has_fleet_scope(fleet_id) {
-        Ok(())
-    } else {
-        Err((
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({
-                "error": "fleet_scope_denied",
-                "fleet_id": fleet_id
-            })),
-        )
-            .into_response())
-    }
-}
-
 fn parse_if_match(headers: &HeaderMap) -> Option<u64> {
     headers
         .get(axum::http::header::IF_MATCH)
@@ -363,29 +307,44 @@ fn parse_if_match(headers: &HeaderMap) -> Option<u64> {
         .and_then(|s| s.parse().ok())
 }
 
-fn require_if_match(headers: &HeaderMap, current: u64) -> Result<(), axum::response::Response> {
+fn json_response(status: StatusCode, body: serde_json::Value) -> axum::response::Response {
+    (status, Json(body)).into_response()
+}
+
+async fn load_mutable_fleet(
+    s: &AppState,
+    headers: &HeaderMap,
+    scope: Scope,
+    audit_event: &str,
+    id: &str,
+) -> Result<(Principal, Fleet), axum::response::Response> {
+    let (principal, _ev, _decision) = require_scope(s, headers, scope, audit_event).await?;
+    if !principal.has_fleet_scope(id) {
+        return Err(json_response(
+            StatusCode::FORBIDDEN,
+            serde_json::json!({ "error": "fleet_scope_denied", "fleet_id": id }),
+        ));
+    }
+    let fleet = load_fleet(s, id)
+        .await?
+        .ok_or_else(|| json_error(StatusCode::NOT_FOUND, "fleet_not_found"))?;
     let Some(expected) = parse_if_match(headers) else {
-        return Err((
+        return Err(json_response(
             StatusCode::PRECONDITION_REQUIRED,
-            Json(serde_json::json!({
-                "error": "if_match_required",
-                "revision": current
-            })),
-        )
-            .into_response());
+            serde_json::json!({ "error": "if_match_required", "revision": fleet.revision }),
+        ));
     };
-    if expected != current {
-        return Err((
+    if expected != fleet.revision {
+        return Err(json_response(
             StatusCode::PRECONDITION_FAILED,
-            Json(serde_json::json!({
+            serde_json::json!({
                 "error": "revision_mismatch",
                 "expected": expected,
-                "revision": current
-            })),
-        )
-            .into_response());
+                "revision": fleet.revision
+            }),
+        ));
     }
-    Ok(())
+    Ok((principal, fleet))
 }
 
 async fn load_fleets(s: &AppState) -> Result<Vec<Fleet>, axum::response::Response> {
@@ -397,7 +356,7 @@ async fn load_fleets(s: &AppState) -> Result<Vec<Fleet>, axum::response::Respons
             )
         })
     } else {
-        Ok(s.fleets.read().expect("fleets").clone())
+        Ok(s.clone_fleets())
     }
 }
 
@@ -410,12 +369,7 @@ async fn load_fleet(s: &AppState, id: &str) -> Result<Option<Fleet>, axum::respo
             )
         })
     } else {
-        Ok(s.fleets
-            .read()
-            .expect("fleets")
-            .iter()
-            .find(|f| f.id == id)
-            .cloned())
+        Ok(s.with_fleets(|fleets| fleets.iter().find(|f| f.id == id).cloned()))
     }
 }
 
@@ -428,7 +382,10 @@ async fn persist_fleet(s: &AppState, fleet: &Fleet) -> Result<(), axum::response
             ));
         }
     }
-    let mut fleets = s.fleets.write().expect("fleets");
+    let fleets_arc = s.fleets_lock();
+    let mut fleets = fleets_arc
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(existing) = fleets.iter_mut().find(|f| f.id == fleet.id) {
         *existing = fleet.clone();
     } else {

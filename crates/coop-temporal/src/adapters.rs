@@ -1,9 +1,11 @@
 //! Outbound port & HTTP adapter for Coop (`/fleets`, `/a2a`).
 
+use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use reqwest::{Client, RequestBuilder};
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::future::Future;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::domain::{Fleet, InvokeSkillArgs, RunSequenceArgs, SequenceStageResult};
 use crate::error::{Error, Result};
@@ -24,17 +26,91 @@ pub trait CoopGateway: Send + Sync {
 }
 
 #[derive(Clone)]
+struct JwtAuthConfig {
+    issuer: String,
+    audience: String,
+    subject: String,
+    encoding_key: EncodingKey,
+}
+
+#[derive(Serialize)]
+struct WorkerJwtClaims<'a> {
+    iss: &'a str,
+    aud: &'a str,
+    sub: &'a str,
+    iat: u64,
+    exp: u64,
+}
+
+impl JwtAuthConfig {
+    fn from_env() -> Option<Self> {
+        let non_empty = |name: &str| {
+            std::env::var(name)
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        };
+        let issuer = non_empty("COOP_JWT_ISSUER");
+        let audience = non_empty("COOP_JWT_AUDIENCE");
+        let secret = non_empty("COOP_JWT_HS256_SECRET");
+        match (issuer, audience, secret) {
+            (Some(issuer), Some(audience), Some(secret)) => {
+                let subject =
+                    non_empty("COOP_JWT_SUBJECT").unwrap_or_else(|| "coop-gateway".into());
+                tracing::info!(
+                    issuer = %issuer,
+                    audience = %audience,
+                    subject = %subject,
+                    "coop-temporal using HS256 JWT auth (medium assurance)"
+                );
+                Some(Self {
+                    issuer,
+                    audience,
+                    subject,
+                    encoding_key: EncodingKey::from_secret(secret.as_bytes()),
+                })
+            }
+            (None, None, None) => None,
+            _ => {
+                tracing::warn!(
+                    "partial COOP_JWT_* config ignored; set COOP_JWT_ISSUER, COOP_JWT_AUDIENCE, and COOP_JWT_HS256_SECRET together"
+                );
+                None
+            }
+        }
+    }
+
+    fn mint(&self) -> Result<String> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let claims = WorkerJwtClaims {
+            iss: &self.issuer,
+            aud: &self.audience,
+            sub: &self.subject,
+            iat: now,
+            exp: now + 300,
+        };
+        encode(&Header::new(Algorithm::HS256), &claims, &self.encoding_key)
+            .map_err(|e| Error::a2a("auth", format!("failed to sign worker JWT: {e}")))
+    }
+}
+
+#[derive(Clone)]
 pub struct CoopHttpAdapter {
     http: Client,
     base_url: String,
     api_key: String,
+    jwt: Option<JwtAuthConfig>,
     dry_run: bool,
 }
 
 impl CoopHttpAdapter {
     pub fn from_env() -> Self {
         let http = Client::builder()
-            .timeout(Duration::from_secs(30))
+            // Match provision_activity_opts() (300s) so onboarding.provision doesn't time out at 30s.
+            .timeout(Duration::from_secs(300))
             .build()
             .unwrap_or_else(|_| Client::new());
         Self {
@@ -44,12 +120,25 @@ impl CoopHttpAdapter {
                 .trim_end_matches('/')
                 .into(),
             api_key: std::env::var("COOP_API_KEY").unwrap_or_else(|_| "gateway-service-key".into()),
+            jwt: JwtAuthConfig::from_env(),
             dry_run: crate::env_flag("COOP_DRY_RUN"),
         }
     }
 
+    fn bearer_token(&self) -> String {
+        if let Some(jwt) = &self.jwt {
+            match jwt.mint() {
+                Ok(token) => return token,
+                Err(err) => {
+                    tracing::error!(error = %err, "worker JWT signing failed; falling back to COOP_API_KEY");
+                }
+            }
+        }
+        self.api_key.clone()
+    }
+
     fn authed(&self, req: RequestBuilder) -> RequestBuilder {
-        req.header("Authorization", format!("Bearer {}", self.api_key))
+        req.header("Authorization", format!("Bearer {}", self.bearer_token()))
     }
 
     async fn a2a_send(&self, skill: &str, target_agent: &str, data: Value) -> Result<Value> {
@@ -156,5 +245,46 @@ impl CoopGateway for CoopHttpAdapter {
             .or_else(|| task.get("data"))
             .cloned()
             .unwrap_or(task))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jsonwebtoken::{decode, DecodingKey, Validation};
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct Decoded {
+        iss: String,
+        aud: String,
+        sub: String,
+        exp: u64,
+        iat: u64,
+    }
+
+    #[test]
+    fn jwt_mint_produces_valid_hs256_token() {
+        let secret = "test-secret-for-unit-test";
+        let cfg = JwtAuthConfig {
+            issuer: "https://issuer.example".into(),
+            audience: "coop-a2a".into(),
+            subject: "coop-gateway".into(),
+            encoding_key: EncodingKey::from_secret(secret.as_bytes()),
+        };
+        let token = cfg.mint().expect("mint jwt");
+        let mut validation = Validation::new(Algorithm::HS256);
+        validation.set_issuer(&["https://issuer.example"]);
+        validation.set_audience(&["coop-a2a"]);
+        let data = decode::<Decoded>(
+            &token,
+            &DecodingKey::from_secret(secret.as_bytes()),
+            &validation,
+        )
+        .expect("decode jwt");
+        assert_eq!(data.claims.iss, "https://issuer.example");
+        assert_eq!(data.claims.aud, "coop-a2a");
+        assert_eq!(data.claims.sub, "coop-gateway");
+        assert_eq!(data.claims.exp, data.claims.iat + 300);
     }
 }
