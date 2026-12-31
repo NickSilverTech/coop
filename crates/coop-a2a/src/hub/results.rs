@@ -40,22 +40,13 @@ pub(super) fn persist_result(
     let Some(store) = store else {
         return;
     };
-    let status = if resp.error.is_some() {
-        "error"
-    } else if let Some(state) = resp
-        .result
-        .as_ref()
-        .and_then(|r| r.pointer("/artifact/data/state"))
-        .and_then(|v| v.as_str())
-        .and_then(coop_recipes::RunState::parse)
-    {
-        state.persist_status()
-    } else if resp
-        .result
-        .as_ref()
-        .and_then(|r| r.pointer("/artifact/data/ok"))
-        .and_then(|v| v.as_bool())
-        == Some(false)
+    let status = if resp.error.is_some()
+        || resp
+            .result
+            .as_ref()
+            .and_then(|r| r.pointer("/artifact/data/ok"))
+            .and_then(|v| v.as_bool())
+            == Some(false)
     {
         "error"
     } else if resp
