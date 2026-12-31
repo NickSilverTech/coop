@@ -15,7 +15,7 @@ Temporal worker and durable workflow crate (Process BC) — owns `ContractPipeli
                             ▼
 ┌──────────────────────────────────────────────────────────┐
 │ Workflows (src/workflows/)                               │
-│  • mod.rs       ContractPipeline + run_stage() + opts    │
+│  • mod.rs       ContractPipeline + run_draft_hops()      │
 │  • onboard.rs   TenantOnboarding                         │
 │  • prepilot.rs  PrePilotAnalysis                         │
 └───────────────────────────┬──────────────────────────────┘
@@ -39,6 +39,6 @@ Temporal worker and durable workflow crate (Process BC) — owns `ContractPipeli
 ## Design Patterns Used
 - **Port & Adapter:** `CoopGateway` trait and `CoopHttpAdapter` live together in `adapters.rs`.
 - **Mediator:** `CoopActivities` bridges Temporal workflow execution to `CoopGateway` calls.
-- **Template Method / Saga:** `workflows/mod.rs` (`run_stage`) fixes the draft → gate → complete/reject/redo skeleton directly without an extra wrapper module.
+- **Template Method / Saga:** `workflows/mod.rs` (`run_draft_hops`) invokes `contract.request` → `contract.draft` → `contract.dpa`, then waits at `human.review_drafts`.
 - **Strategy:** `GateCommand::strategy()` maps human gate decisions to `GateStrategy` transitions.
 - **Recipe Re-exports:** Shared hop recipes are re-exported directly from `coop-recipes` in `lib.rs`.

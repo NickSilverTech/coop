@@ -2,13 +2,14 @@
 
 **Coop** is a generic **Agent-to-Agent (A2A) auth hub**: callers authenticate here, Coop enforces identity, assurance, RBAC, and fleet membership, and routes one skill to a registered backend adapter (`agents-http` → Lindle, `mas`, `mcp`, peers, or the demo-only sequencer).
 
-**Ownership rule:** Auth, roster, and one-skill routing live in Coop. Durable *when*/human gates live in Temporal (`coop-temporal`). Deal truth and counterparties stay in Lindle. LLM reasoning graphs stay in Lindle/MAS.
+**Ownership rule:** Auth, roster, and one-skill routing live in Coop. Durable *when*/human gates live in Temporal (`coop-temporal`). Deal truth and counterparties stay in Lindle. Clause drafting and negotiate reasoning run in the planned `coop-graph` crate, behind existing Coop skills; Lindle and MAS remain data and backend APIs. In-hop draft payloads may pass through Coop. Coop does not persist counterparties or contract aggregates.
 
 ## Documentation
 
 | Category | Doc | Covers |
 |----------|-----|--------|
 | **Architecture** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Bounded contexts, crate map, request flow, skill catalogs, Coop5 layers |
+| **LangGraph & HITL** | [docs/LANGGRAPH.md](docs/LANGGRAPH.md) | Planned `coop-graph` graphs (G1–G3), Temporal `GateDecision` waits, approver identity |
 | **Security & Data** | [docs/SECURITY_AND_DATA.md](docs/SECURITY_AND_DATA.md) | Identity, assurance vs authority, provisioning API, fleets, Redis `schema=2`, Iris eval |
 | **Workflows & Procurement** | [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | Operating model, Temporal workflows, LangGraph boundary, MCP backends, live & planned flows, orchestrator guards |
 | **Operations** | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Env vars, connect-first curls, health probes, GCP/Terraform, Temporal Cloud, CI/CD |
@@ -64,6 +65,7 @@ flowchart LR
 | **Registry** | Agents, connect-first roster, systems-only fleets, skill→route & skill→scope catalogs | `coop-registry`, `coop-store` agents/fleets |
 | **Routing** | `coop-gateway`: membership AuthZ, one-skill dispatch, thin adapters | `coop-a2a` |
 | **Process** | Temporal workflows, durable waits, human gates, timers | `coop-temporal` |
+| **Reasoning** *(planned)* | G1–G3 LangGraph behind existing skills; Lindle/MAS as backends | `coop-graph` |
 | **Shared kernels** | Domain types (RBAC, trust, fleet, A2A) & DDD hop recipes | `coop-domain`, `coop-recipes` |
 
 ### AuthN / AuthZ pipeline
@@ -235,6 +237,7 @@ Key toggles: `COOP_REDIS_URL`, `COOP_SECRETS_KEK`, `COOP_REQUIRE_REDIS`, `COOP_P
 | `coop-identity` | Identity BC — AuthN (API key / OAuth2 / OIDC / mTLS) |
 | `coop-store` | Redis `schema=2` store — auth, agents, fleets, results, runs, audit stream |
 | `coop-a2a` | Routing BC — `coop-gateway`, adapters (`agents-http`, `mas`, `mcp`, peers), demo sequencer |
+| `coop-graph` | Planned reasoning crate — G1–G3 LangGraph behind existing skills; calls Lindle/MAS as backends |
 | `coop-temporal` | Process BC — worker (`PrePilotAnalysis`, `TenantOnboarding`, `ContractPipeline`) + CLIs |
 | `coop-tests` | Integration & security-invariant tests |
 

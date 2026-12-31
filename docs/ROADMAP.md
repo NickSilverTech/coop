@@ -2,7 +2,7 @@
 
 Single consolidated backlog across six workstreams (suggested seats: **A** = Hub + Temporal · **B** = LangGraph + Procurement · **C** = DevOps + Platform).
 
-Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [SECURITY_AND_DATA](./SECURITY_AND_DATA.md) · [WORKFLOWS](./WORKFLOWS.md) · [OPERATIONS](./OPERATIONS.md) · [MARKETING_SHARING](./MARKETING_SHARING.md).
+Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [LANGGRAPH](./LANGGRAPH.md) · [SECURITY_AND_DATA](./SECURITY_AND_DATA.md) · [WORKFLOWS](./WORKFLOWS.md) · [OPERATIONS](./OPERATIONS.md) · [MARKETING_SHARING](./MARKETING_SHARING.md).
 
 ---
 
@@ -28,9 +28,11 @@ Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [SECURITY_AND_DATA]
 - [ ] Implement `CapabilityJourney` as workflow #2
 - [ ] Prod worker cutover to Temporal Cloud (see §5 DevOps)
 
-## 3. LangGraph (*how*, Coop crates)
+## 3. LangGraph (*how*, planned `coop-graph`)
 
-- [ ] L1: G1 in Coop crates behind `contract.draft`/`contract.dpa` (ingest → band → templates → draft → check)
+Ownership (step 0): G1–G3 run in planned `coop-graph`. Gateway authenticates and dispatches. Lindle/MAS stay backends. Temporal is required for durable HITL waits. Redis stores results/runs, not gate resume.
+
+- [ ] L1: G1 in `coop-graph` behind `contract.draft`/`contract.dpa` (ingest → band → templates → draft → check)
 - [ ] L2: DPA state loads prior MSA; flag mismatches
 - [ ] L3: Optional clause interrupt (`needs_clause_review`) feeding Temporal phase gate
 - [ ] L4: G2 (`lindle.negotiate`) + G3 (MAS risk/compliance options)
