@@ -53,24 +53,6 @@ variable "allow_unauthenticated" {
 
 # --- Gateway upstreams (non-secret) ---
 
-variable "agents_service_url" {
-  description = "Lindle Backend.Agents (or stub) base URL for AGENTS_SERVICE_URL"
-  type        = string
-  default     = ""
-}
-
-variable "mas_base_url" {
-  description = "Optional MAS_BASE_URL"
-  type        = string
-  default     = ""
-}
-
-variable "mcp_url" {
-  description = "Optional COOP_MCP_URL"
-  type        = string
-  default     = ""
-}
-
 variable "procurement_orchestrator" {
   description = "COOP_PROCUREMENT_ORCHESTRATOR (1/0). Default 0 — Temporal owns multi-hop in prod; set 1 only for demo sequencer."
   type        = string
@@ -80,45 +62,73 @@ variable "procurement_orchestrator" {
 # --- Secret Manager secret ids (values set out-of-band via gcloud) ---
 
 variable "agents_internal_secret_id" {
-  description = "Secret id for AGENTS_INTERNAL_SECRET (empty = skip)"
+  description = "Secret Manager id kept for out-of-band POST /agents/connect scripts. Not mounted on any service. Kept so Terraform never tries to delete it (prevent_destroy)."
   type        = string
   default     = "agents-internal-secret"
 }
 
 variable "coop_redis_url_secret" {
-  description = "Secret id for COOP_REDIS_URL (Nick Redis Cloud rediss://). Empty = skip Iris."
+  description = "Secret Manager id for COOP_REDIS_URL (Redis Cloud rediss:// URL for coop-store). Empty = no Redis."
   type        = string
   default     = "coop-redis-url"
 }
 
 variable "coop_secrets_kek_secret" {
-  description = "Secret id for COOP_SECRETS_KEK (Iris outbound agent encryption). Empty = skip."
+  description = "Secret Manager id for COOP_SECRETS_KEK (encrypts agent secrets stored in Redis). Required when Redis is enabled."
   type        = string
   default     = "coop-secrets-kek"
+
+  validation {
+    condition     = var.coop_redis_url_secret == "" || var.coop_secrets_kek_secret != ""
+    error_message = "coop_secrets_kek_secret is required when coop_redis_url_secret is set: agent secrets in Redis are encrypted with the KEK."
+  }
 }
 
 variable "coop_api_key_secret" {
-  description = "Secret id for worker COOP_API_KEY"
+  description = "Secret Manager id for the worker's COOP_API_KEY (worker -> gateway). Required when the worker is deployed."
   type        = string
   default     = "coop-api-key"
+
+  validation {
+    condition     = !var.deploy_temporal_worker || var.coop_api_key_secret != ""
+    error_message = "coop_api_key_secret is required when deploy_temporal_worker = true (otherwise the worker falls back to the demo key)."
+  }
 }
 
 variable "temporal_api_key_secret" {
-  description = "Secret id for TEMPORAL_API_KEY (Temporal Cloud worker auth). Empty = skip."
+  description = "Secret Manager id for TEMPORAL_API_KEY (Temporal Cloud TLS + Bearer auth). Required when the worker is deployed."
   type        = string
   default     = "temporal-api-key"
+
+  validation {
+    condition     = !var.deploy_temporal_worker || var.temporal_api_key_secret != ""
+    error_message = "temporal_api_key_secret is required when deploy_temporal_worker = true (Temporal Cloud needs it)."
+  }
 }
 
-variable "mas_secret_id" {
-  description = "Secret id for MAS_SECRET (empty = skip)"
+# --- JWT AuthN (gateway verifies, worker mints; set all three or none) ---
+
+variable "coop_jwt_issuer" {
+  description = "COOP_JWT_ISSUER (Lindle backend URL). Empty = JWT off."
   type        = string
-  default     = ""
+  default     = "https://lindle-backend-ukddwnxkhq-lm.a.run.app"
 }
 
-variable "mcp_server_secret_id" {
-  description = "Secret id for MCP_SERVER_SECRET (empty = skip)"
+variable "coop_jwt_audience" {
+  description = "COOP_JWT_AUDIENCE. Empty = JWT off."
   type        = string
-  default     = ""
+  default     = "coop-a2a"
+}
+
+variable "coop_jwt_hs256_secret" {
+  description = "Secret Manager id for COOP_JWT_HS256_SECRET. Created and granted outside Terraform (not in secret_ids). Empty = JWT off."
+  type        = string
+  default     = "coop-jwt-hs256-secret"
+
+  validation {
+    condition     = (var.coop_jwt_issuer == "") == (var.coop_jwt_audience == "") && (var.coop_jwt_issuer == "") == (var.coop_jwt_hs256_secret == "")
+    error_message = "Set coop_jwt_issuer, coop_jwt_audience and coop_jwt_hs256_secret together (or all empty): the services reject partial JWT config."
+  }
 }
 
 # --- Temporal worker ---
@@ -215,4 +225,33 @@ variable "enabled_apis" {
     "secretmanager.googleapis.com",
     "iam.googleapis.com",
   ]
+}
+
+variable "langfuse_enabled" {
+  description = "Mount Langfuse env on the gateway. Turn on only after the Langfuse secret has a value in Secret Manager."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.langfuse_enabled || (var.langfuse_secret_key_secret != "" && var.langfuse_public_key != "")
+    error_message = "langfuse_enabled needs langfuse_secret_key_secret and langfuse_public_key."
+  }
+}
+
+variable "langfuse_secret_key_secret" {
+  description = "Secret Manager id for LANGFUSE_SECRET_KEY (e.g. langfuse-secret-key). Empty = no secret created."
+  type        = string
+  default     = ""
+}
+
+variable "langfuse_public_key" {
+  description = "LANGFUSE_PUBLIC_KEY (Langfuse project public key / id, not secret)"
+  type        = string
+  default     = ""
+}
+
+variable "langfuse_base_url" {
+  description = "LANGFUSE_BASE_URL. Empty = app default (https://cloud.langfuse.com)"
+  type        = string
+  default     = ""
 }

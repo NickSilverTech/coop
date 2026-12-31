@@ -59,6 +59,10 @@ env:
   TF_VAR_temporal_worker_image_tag: ${{ vars.TF_IMAGE_TAG || 'placeholder' }}
   TF_VAR_worker_min_instances: ${{ vars.WORKER_MIN_INSTANCES || '0' }}
   TF_VAR_coop_dry_run: ${{ vars.COOP_DRY_RUN || '0' }}
+  TF_VAR_langfuse_enabled: ${{ vars.LANGFUSE_ENABLED || 'false' }}
+  TF_VAR_langfuse_secret_key_secret: ${{ vars.LANGFUSE_SECRET_KEY_SECRET || '' }}
+  TF_VAR_langfuse_public_key: ${{ vars.LANGFUSE_PUBLIC_KEY || '' }}
+  TF_VAR_langfuse_base_url: ${{ vars.LANGFUSE_BASE_URL || '' }}
 jobs:
   plan:
     name: Plan
