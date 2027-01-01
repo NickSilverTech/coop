@@ -29,9 +29,9 @@ flowchart LR
 | `auth.rs` | Principals, `fleet_grants`, API key & mTLS credentials (`SharedSecretLookup`, `MtlsLookup`) |
 | `agents.rs` | Agent configs, skills, routes, MCP scopes, AES-GCM encrypted secrets (`list_agents` pipelined) |
 | `fleets.rs` | Fleet snapshots, per-member edges, reverse `agent → fleets` index (`list_fleets` pipelined) |
-| `records.rs` | `coop:audit:events` stream, JSON `StoredResult` (`coop:result:*`), JSON `StoredRun` (`coop:run:*`) |
+| `records.rs` | `coop:audit:events` stream, hybrid run folders (`coop:run:{fleet}:{tenant}:{suffix}` + `:steps`), standalone `coop:result:*` Hash + payload keys |
 | `crypto.rs` | `COOP_SECRETS_KEK` derivation, secret encryption/decryption, API key generation & SHA-256 hashing |
-| `keys.rs` | Canonical Redis key builders |
+| `keys.rs` | Canonical Redis key builders (`run_folder()` strips duplicate `proc:{fleet}:` prefixes) |
 
 ## Redis Key Layout (Schema 2)
 
@@ -53,8 +53,12 @@ flowchart LR
 | | `coop:fleet:{id}:member:{agent_id}` | `HASH` | Per-member tenant & status |
 | | `coop:index:agent_fleets:{agent_id}` | `SET` | Reverse index of fleets per agent |
 | | `coop:index:fleets` | `SET` | All fleet IDs |
-| **Records** | `coop:result:{task_id}` | `STRING` | JSON `StoredResult` (optional TTL) |
-| | `coop:run:{workflow_id}` | `STRING` | JSON `StoredRun` |
+| **Workflow Runs** | `coop:run:{fleet}:{tenant}:{suffix}` | `HASH` | Run summary (`workflow_id`, `workflow_name`, `fleet_id`, `tenant_id`, `status`, `last_agent`, `last_backend`, `updated_at`, optional TTL) |
+| | `coop:run:{fleet}:{tenant}:{suffix}:steps` | `HASH` | Chronological fields `{created_at:013}:{skill}:{task_id}` → full `StoredResult` JSON incl. `backend_kind` & artifact |
+| | `coop:run:{workflow_id}` | `STRING` | Lifecycle `StoredRun` snapshot (`GET /runs/{workflow_id}`) |
+| **Standalone Results** | `coop:result:{task_id}` | `HASH` | Metadata for `/a2a` calls without `workflow_id` (`status`, `fleet_id`, `tenant_id`, `skill`, `target_agent`, `backend_kind`, `artifact_name`, `mime_type`, optional TTL) |
+| | `coop:result:{task_id}:artifact` | `STRING` | Unescaped JSON artifact payload (optional TTL) |
+| | `coop:result:{task_id}:hops` | `STRING` | Optional compact hops JSON (optional TTL) |
 | **Audit & Meta** | `coop:audit:events` | `STREAM` | `XADD` capped at `MAXLEN ~ 100000` |
 
 ## Stored Data & Schemas
@@ -74,12 +78,13 @@ flowchart LR
 |---|---|
 | `COOP_REDIS_URL` / `REDIS_URL` | Required Redis connection URL (`redis://` or `rediss://`). `bootstrap()` fails if unset. |
 | `COOP_SECRETS_KEK` | Key-encryption key used to encrypt/decrypt agent `auth_secret` values. |
-| `COOP_RESULT_TTL_SECS` | Optional expiration (seconds) applied to `coop:result:{task_id}` keys. |
+| `COOP_RESULT_TTL_SECS` | Optional expiration (seconds) applied to `coop:run:*` folder keys and `coop:result:*` keys. |
+| `COOP_JWT_ISSUER` / `COOP_JWT_AUDIENCE` / `COOP_JWT_HS256_SECRET` | Optional HS256 JWT AuthN (set all three to enable `OAuth2` / `OpenIdConnect` `Medium` assurance in `bootstrap()`). |
 
 ## Testing
 
 ```bash
-# Unit tests (crypto)
+# Unit tests (crypto + keys)
 cargo test -p coop-store
 
 # Live Redis integration tests (skipped when COOP_REDIS_URL is unset)

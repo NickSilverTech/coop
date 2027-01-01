@@ -95,8 +95,11 @@ flowchart LR
   CJ --> CP["ContractPipeline\n(draft → negotiate → close)"]
 ```
 
-- `PrePilotAnalysis` and `TenantOnboarding` are implemented (MVP; `TenantOnboarding` also runs standalone for −1a).
-- `ContractPipeline` has the `draft` stage + `human.review_drafts` gate scaffolded; `negotiate`/`close` and `CapabilityJourney` follow (see [docs/WORKFLOWS.md](docs/WORKFLOWS.md)).
+- `PrePilotAnalysis` and `TenantOnboarding` are implemented (with `300s` HTTP/activity timeouts for `onboarding.provision` and no unused `heartbeat_timeout`; see [docs/WORKFLOWS.md](docs/WORKFLOWS.md)).
+- `ContractPipeline` executes `contract.request` → `contract.draft` → `contract.dpa` directly on `agents-http` (no retired `procurement-orchestrator`), waits at `human.review_drafts`, and tags every hop with `workflow_id`.
+- Procurement recipes in [crates/coop-recipes/README.md](crates/coop-recipes/README.md) use per-supplier `exa` / `web_search_exa` `foreach` hops for market discovery.
+- Results persist in Redis using **one folder per workflow run** (`coop:run:{fleet}:{tenant}:{suffix}` + chronological `:steps` hash with `workflow_name`, `last_agent`, and `last_backend`; see [crates/coop-store/README.md](crates/coop-store/README.md)).
+- Optional HS256 JWT AuthN (`COOP_JWT_ISSUER`, `COOP_JWT_AUDIENCE`, `COOP_JWT_HS256_SECRET`) grants `Medium` assurance for `POST /fleets/{id}/runs`.
 
 ### `coop-recipes` (DDD + SOLID)
 
