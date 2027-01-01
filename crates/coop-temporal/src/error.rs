@@ -100,7 +100,7 @@ mod tests {
     fn fleet_not_retryable_hop_is() {
         assert!(!Error::fleet("x", "bad").is_retryable());
         assert!(Error::hop("contract.draft:2").is_retryable());
-        assert!(Error::a2a("procurement.sequence", "upstream").is_retryable());
+        assert!(Error::a2a("contract.draft", "upstream").is_retryable());
     }
 
     #[test]

@@ -8,13 +8,13 @@ Hop recipes SoT: [`crates/coop-recipes/src/lib.rs`](../crates/coop-recipes/src/l
 
 ## 1. Operating Model & Process Map
 
-**Pilot goal:** ~$100k documented "found money" within ~30 days (Zero-Friction: read-only sources, no re-upload, tenant isolation). Coop brokers attributed, gated hops; Lindle owns insights/contracts/persist; MAS assists vote/negotiate/risk; Temporal owns durable waits.
+**Pilot goal:** ~$100k documented "found money" within ~30 days (Zero-Friction: read-only sources, no re-upload, tenant isolation). Coop brokers attributed, gated hops. Planned `coop-graph` owns clause drafting and negotiate reasoning. Lindle owns insights/contracts/persist. MAS remains a vote/negotiate/risk backend. Temporal owns durable waits.
 
 | Layer | Question | Owner |
 |-------|----------|-------|
 | **What** | Which skills/stages run? | `coop-recipes` |
 | **When** | Multi-day waits, retries, timers, gate audit | **Temporal** (`coop-temporal`) |
-| **How** | Clause drafting, negotiate reasoning | **LangGraph** inside Lindle/MAS (never in Coop) |
+| **How** | Clause drafting, negotiate reasoning | **LangGraph** in planned `coop-graph`, behind existing Coop skills |
 | **Who** | Roster ACL | Coop **Fleet** |
 | **Trust** | AuthN/Z + routing | Coop gateway |
 
@@ -25,7 +25,7 @@ Hop recipes SoT: [`crates/coop-recipes/src/lib.rs`](../crates/coop-recipes/src/l
 - Stages 7–9 (*Receipt → Supplier mgmt → Invoice/pay*): out of Zero-Friction pilot
 - Stage 10 (*Analysis & improvement*): pilot readout + Lindle persist
 
-**Non-negotiables:** No RFQ/INS/contract payloads in Coop · no write-back to customer ERP/CLM in pilot · counterparties A/B live on Lindle contracts only · only **two** deal workflows (`CapabilityJourney`, `ContractPipeline`), plus two −1→0 intake workflows (`PrePilotAnalysis`, `TenantOnboarding`).
+**Non-negotiables:** In-hop draft payloads may pass through Coop; Lindle remains deal persist/source of truth · Coop does not store counterparties or contract aggregates · no write-back to customer ERP/CLM in pilot · counterparties A/B live on Lindle contracts only · only **two** deal workflows (`CapabilityJourney`, `ContractPipeline`), plus two −1→0 intake workflows (`PrePilotAnalysis`, `TenantOnboarding`).
 
 ---
 
@@ -66,15 +66,15 @@ CLI: `coop-temporal-worker` · `coop-temporal-start --fleet-id … --company …
 
 ---
 
-## 3. LangGraph Integration (planned, in Coop crates)
+## 3. LangGraph Integration (planned, `coop-graph`)
 
-LangGraph runs inside the Coop crates behind existing skill routes (see [LANGGRAPH.md](./LANGGRAPH.md) for the full implementation & `GateDecision` HITL spec):
+LangGraph runs in the planned `coop-graph` crate behind existing skill routes. `coop-gateway` authenticates and dispatches; `coop-graph` executes G1–G3 and calls Lindle/MAS as backends (see [LANGGRAPH.md](./LANGGRAPH.md) for the full implementation & `GateDecision` HITL spec):
 
-- **G1 — Contract draft (Lindle):** behind `contract.draft` / `contract.dpa` — `ingest_data_package → resolve_volume_band → select_clause_templates → draft_sections → consistency_check → optional clause_interrupt`. DPA must load prior MSA to prevent volume/category drift.
-- **G2 — Negotiate brief (Lindle):** behind `lindle.negotiate`.
-- **G3 — Risk/compliance options (MAS):** behind `negotiate.execute` / `vote`.
+- **G1 — Contract draft:** behind `contract.draft` / `contract.dpa` — `ingest_data_package → resolve_volume_band → select_clause_templates → draft_sections → consistency_check → optional clause_interrupt`. DPA must load prior MSA from Lindle to prevent volume/category drift.
+- **G2 — Negotiate brief:** behind `lindle.negotiate`.
+- **G3 — Risk/compliance options:** behind MAS `negotiate.execute` / `vote`.
 
-Optional LangGraph **clause interrupt** (`status: needs_clause_review`) feeds the Temporal **phase gate**; it never replaces Temporal waits. Templates remain the fallback.
+Optional LangGraph **clause interrupt** (`status: needs_clause_review`) feeds the Temporal **phase gate**. Temporal remains required for durable waits, timers, and `GateDecision`. Templates remain the fallback. Redis stores hop results and run status only.
 
 ---
 

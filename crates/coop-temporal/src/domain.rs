@@ -111,6 +111,24 @@ impl ContractPipelineInput {
         data
     }
 
+    /// Per-hop payload for a draft skill invoke.
+    pub fn hop_data(&self, attempt: u32, hop_id: &str, review_comment: Option<&str>) -> Value {
+        let mut data = self.stage_data();
+        if let Some(obj) = data.as_object_mut() {
+            if let Some(comment) = review_comment {
+                obj.insert("reviewComment".into(), json!(comment));
+            }
+            obj.insert(
+                "idempotencyKey".into(),
+                json!(format!(
+                    "{}:{hop_id}",
+                    self.stage_idempotency_key(CONTRACT_PIPELINE_DRAFT, attempt)
+                )),
+            );
+        }
+        data
+    }
+
     pub fn result(
         &self,
         status: PipelineStatus,
@@ -220,6 +238,24 @@ impl HopStatus {
     }
 }
 
+/// Command hops Temporal should invoke for a recipe event. Human gates stay in the workflow.
+pub fn command_hops(event: &str) -> Vec<coop_recipes::SequenceHop> {
+    coop_recipes::stage_for(event)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|hop| !hop.human_gate)
+        .collect()
+}
+
+pub fn hop_status_from_artifact(artifact: &Value) -> HopStatus {
+    match artifact.get("status").and_then(Value::as_str) {
+        Some(status) if HopStatus::parse(status).is_error() || status == "failed" => {
+            HopStatus::Error
+        }
+        _ => HopStatus::Ok,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Hop {
     pub hop_id: String,
@@ -310,81 +346,6 @@ impl Fleet {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RunSequenceArgs {
-    pub on: String,
-    pub data: Value,
-    pub dry_run: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub review_comment: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub idempotency_key: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SequenceStageResult {
-    pub on: Option<String>,
-    pub next: Option<String>,
-    pub dry_run: bool,
-    pub awaiting_human: Option<String>,
-    pub hops: Vec<Hop>,
-    pub ok: bool,
-}
-
-impl SequenceStageResult {
-    pub fn from_task(task: &Value, dry_run: bool) -> Self {
-        #[derive(Deserialize, Default)]
-        struct RawHop {
-            #[serde(default)]
-            id: String,
-            #[serde(default)]
-            skill: String,
-            #[serde(default)]
-            target_agent: String,
-            #[serde(default)]
-            status: String,
-            #[serde(default)]
-            result: Value,
-        }
-        #[derive(Deserialize, Default)]
-        struct RawStage {
-            #[serde(default)]
-            on: Option<String>,
-            #[serde(default)]
-            next: Option<String>,
-            #[serde(default)]
-            awaiting_human: Option<String>,
-            #[serde(default)]
-            hops: Vec<RawHop>,
-        }
-
-        let stage = task
-            .pointer("/artifact/data")
-            .filter(|d| d.get("hops").is_some() || d.get("on").is_some())
-            .unwrap_or(task);
-        let raw: RawStage = serde_json::from_value(stage.clone()).unwrap_or_default();
-        let hops: Vec<Hop> = raw
-            .hops
-            .into_iter()
-            .map(|h| Hop {
-                hop_id: h.id,
-                skill: h.skill,
-                target_agent: h.target_agent,
-                status: HopStatus::parse(&h.status),
-                artifact: h.result,
-            })
-            .collect();
-        Self {
-            on: raw.on,
-            next: raw.next,
-            dry_run,
-            awaiting_human: raw.awaiting_human,
-            ok: hops.iter().all(|h| !h.status.is_error()),
-            hops,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,26 +393,46 @@ mod tests {
     }
 
     #[test]
-    fn sequence_stage_from_nested_artifact_data() {
-        let task = json!({
-            "artifact": {
-                "data": {
-                    "on": "contract.pipeline.draft",
-                    "next": "contract.pipeline.negotiate",
-                    "awaiting_human": "human.review_drafts",
-                    "hops": [
-                        {"id": "1", "skill": "contract.draft", "target_agent": "legal", "status": "ok", "result": {"doc": "v1"}}
-                    ]
-                }
-            }
-        });
-        let stage = SequenceStageResult::from_task(&task, false);
-        assert!(stage.ok);
-        assert_eq!(stage.on.as_deref(), Some("contract.pipeline.draft"));
-        assert_eq!(stage.next.as_deref(), Some("contract.pipeline.negotiate"));
-        assert_eq!(stage.awaiting_human.as_deref(), Some("human.review_drafts"));
-        assert_eq!(stage.hops.len(), 1);
-        assert_eq!(stage.hops[0].skill, "contract.draft");
-        assert_eq!(stage.hops[0].artifact, json!({"doc": "v1"}));
+    fn draft_command_hops_are_three_lindle_skills() {
+        let hops = command_hops(CONTRACT_PIPELINE_DRAFT);
+        assert_eq!(hops.len(), 3);
+        assert_eq!(hops[0].skill, "contract.request");
+        assert_eq!(hops[1].skill, "contract.draft");
+        assert_eq!(hops[2].skill, "contract.dpa");
+        assert!(hops.iter().all(|h| h.target_agent == "agents-http"));
+        assert!(hops.iter().all(|h| !h.human_gate));
+    }
+
+    #[test]
+    fn hop_data_carries_review_comment_and_idempotency() {
+        let input = ContractPipelineInput {
+            fleet_id: "procurement".into(),
+            run_key: "ctr:1".into(),
+            company: "Acme".into(),
+            contract_id: Some("ctr:1".into()),
+            tenant_id: Some("acme".into()),
+            package: DraftPackage::for_company("Acme"),
+            data: json!({}),
+            coop_security: None,
+        };
+        let data = input.hop_data(1, "2", Some("Align liability cap"));
+        assert_eq!(data["reviewComment"], "Align liability cap");
+        assert_eq!(
+            data["idempotencyKey"],
+            "proc:procurement:contract:ctr:1:contract.pipeline.draft:a1:2"
+        );
+        assert_eq!(data["tenantId"], "acme");
+    }
+
+    #[test]
+    fn hop_status_reads_error_artifact() {
+        assert_eq!(
+            hop_status_from_artifact(&json!({"status": "error"})),
+            HopStatus::Error
+        );
+        assert_eq!(
+            hop_status_from_artifact(&json!({"status": "ok", "dryRun": true})),
+            HopStatus::Ok
+        );
     }
 }

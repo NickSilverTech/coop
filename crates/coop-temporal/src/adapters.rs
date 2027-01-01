@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::future::Future;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::domain::{Fleet, InvokeSkillArgs, RunSequenceArgs, SequenceStageResult};
+use crate::domain::{Fleet, InvokeSkillArgs};
 use crate::error::{Error, Result};
 
 /// Port — workflows/activities depend on this interface, not on HTTP details.
@@ -16,11 +16,6 @@ pub trait CoopGateway: Send + Sync {
     fn dry_run(&self) -> bool;
 
     fn load_fleet(&self, fleet_id: &str) -> impl Future<Output = Result<Fleet>> + Send;
-
-    fn run_sequence(
-        &self,
-        args: RunSequenceArgs,
-    ) -> impl Future<Output = Result<SequenceStageResult>> + Send;
 
     fn invoke_skill(&self, args: InvokeSkillArgs) -> impl Future<Output = Result<Value>> + Send;
 }
@@ -193,34 +188,6 @@ impl CoopGateway for CoopHttpAdapter {
             .await?
             .error_for_status()?;
         Fleet::from_json(fleet_id, &res.json().await?)
-    }
-
-    async fn run_sequence(&self, args: RunSequenceArgs) -> Result<SequenceStageResult> {
-        let dry_run = args.dry_run || self.dry_run;
-        let mut data = args.data;
-        if let (Some(comment), Some(obj)) = (&args.review_comment, data.as_object_mut()) {
-            obj.insert("reviewComment".into(), json!(comment));
-        }
-        if let Some(key) = &args.idempotency_key {
-            if let Some(obj) = data.as_object_mut() {
-                obj.insert("idempotencyKey".into(), json!(key));
-            }
-        }
-        let body = json!({ "on": args.on, "dry_run": dry_run, "data": data });
-        let task = self
-            .a2a_send("procurement.sequence", "procurement-orchestrator", body)
-            .await?;
-        let stage = SequenceStageResult::from_task(&task, dry_run);
-        if !stage.ok {
-            let failed: Vec<_> = stage
-                .hops
-                .iter()
-                .filter(|h| h.status.is_error())
-                .map(|h| format!("{}:{}", h.skill, h.hop_id))
-                .collect();
-            return Err(Error::hop(failed.join(", ")));
-        }
-        Ok(stage)
     }
 
     async fn invoke_skill(&self, args: InvokeSkillArgs) -> Result<Value> {

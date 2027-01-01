@@ -15,8 +15,8 @@ use temporalio_sdk::{
 
 use crate::activities::CoopActivities;
 use crate::domain::{
-    ContractPipelineInput, ContractPipelineResult, Fleet, GateCommand, GateDecisionKind,
-    GateStrategy, Hop, InvokeSkillArgs, PipelineStatus, RunSequenceArgs, SequenceStageResult,
+    command_hops, hop_status_from_artifact, ContractPipelineInput, ContractPipelineResult, Fleet,
+    GateCommand, GateDecisionKind, GateStrategy, Hop, InvokeSkillArgs, PipelineStatus,
     CONTRACT_PIPELINE_DRAFT, GATE_TIMEOUT, REVIEW_DRAFTS,
 };
 
@@ -58,11 +58,22 @@ pub(super) async fn invoke_skill<W>(
     data: Value,
     opts: ActivityOptions,
 ) -> Result<Value, ActivityExecutionError> {
+    invoke_skill_on(ctx, AGENTS_HTTP_TARGET, skill, data, opts).await
+}
+
+#[allow(clippy::result_large_err)]
+pub(super) async fn invoke_skill_on<W>(
+    ctx: &mut WorkflowContext<W>,
+    target_agent: &str,
+    skill: &str,
+    data: Value,
+    opts: ActivityOptions,
+) -> Result<Value, ActivityExecutionError> {
     ctx.execute_activity(
         CoopActivities::invoke_skill,
         InvokeSkillArgs {
             skill: skill.to_owned(),
-            target_agent: AGENTS_HTTP_TARGET.to_owned(),
+            target_agent: target_agent.to_owned(),
             data,
         },
         opts,
@@ -119,27 +130,36 @@ pub(super) async fn await_authorized_gate<W>(
 }
 
 #[allow(clippy::result_large_err)]
-async fn run_stage(
+async fn run_draft_hops(
     ctx: &mut WorkflowContext<ContractPipeline>,
     input: &ContractPipelineInput,
-    on: &str,
-    data: &Value,
     attempt: u32,
     review_comment: Option<String>,
     opts: &ActivityOptions,
-) -> Result<SequenceStageResult, ActivityExecutionError> {
-    ctx.execute_activity(
-        CoopActivities::run_sequence_stage,
-        RunSequenceArgs {
-            on: on.into(),
-            data: data.clone(),
-            dry_run: false,
-            review_comment,
-            idempotency_key: Some(input.stage_idempotency_key(on, attempt)),
-        },
-        opts.clone(),
-    )
-    .await
+) -> Result<Vec<Hop>, ActivityExecutionError> {
+    let mut hops = Vec::new();
+    for spec in command_hops(CONTRACT_PIPELINE_DRAFT) {
+        let artifact = invoke_skill_on(
+            ctx,
+            &spec.target_agent,
+            &spec.skill,
+            input.hop_data(attempt, &spec.id, review_comment.as_deref()),
+            opts.clone(),
+        )
+        .await?;
+        hops.push(Hop {
+            hop_id: spec.id,
+            skill: spec.skill,
+            target_agent: spec.target_agent,
+            status: hop_status_from_artifact(&artifact),
+            artifact,
+        });
+    }
+    Ok(hops)
+}
+
+fn hops_ok(hops: &[Hop]) -> bool {
+    hops.iter().all(|hop| !hop.status.is_error())
 }
 
 #[workflow]
@@ -167,23 +187,20 @@ impl ContractPipeline {
     pub async fn run(ctx: &mut WorkflowContext<Self>) -> WorkflowResult<ContractPipelineResult> {
         let input = ctx.state(|s| s.input.clone());
         let opts = activity_opts();
-        let on = CONTRACT_PIPELINE_DRAFT;
 
         // 1. Fleet aggregate
         let fleet = load_fleet(ctx, &input.fleet_id, &opts).await?;
         ctx.state_mut(|s| s.fleet = Some(fleet.clone()));
 
         let mut hops: Vec<Hop> = Vec::new();
-        let data = input.stage_data();
         let mut stage_attempt: u32 = 0;
 
-        // 2. Draft stage hops (Coop template)
-        let stage = run_stage(ctx, &input, on, &data, stage_attempt, None, &opts).await?;
-        hops.extend(stage.hops);
-        if !stage.ok {
+        // 2. Draft stage hops: contract.request → contract.draft → contract.dpa
+        hops.extend(run_draft_hops(ctx, &input, stage_attempt, None, &opts).await?);
+        if hops.is_empty() || !hops_ok(&hops) {
             return Ok(input.result(PipelineStatus::Rejected, hops, None, None));
         }
-        let mut stage_next = stage.next;
+        let mut stage_next = coop_recipes::next_event(CONTRACT_PIPELINE_DRAFT);
 
         // 3–4. Await Gate Command → Strategy (one redo allowed).
         ctx.state_mut(|s| s.pending_gate = Some(REVIEW_DRAFTS.into()));
@@ -209,14 +226,14 @@ impl ContractPipeline {
                     changes_used = true;
                     stage_attempt += 1;
                     let redo =
-                        run_stage(ctx, &input, on, &data, stage_attempt, Some(comment), &opts)
-                            .await?;
-                    hops.extend(redo.hops);
-                    if !redo.ok {
+                        run_draft_hops(ctx, &input, stage_attempt, Some(comment), &opts).await?;
+                    let redo_ok = !redo.is_empty() && hops_ok(&redo);
+                    hops.extend(redo);
+                    if !redo_ok {
                         ctx.state_mut(|s| s.pending_gate = None);
                         return Ok(input.result(PipelineStatus::Rejected, hops, None, None));
                     }
-                    stage_next = redo.next.or(stage_next);
+                    stage_next = coop_recipes::next_event(CONTRACT_PIPELINE_DRAFT).or(stage_next);
                 }
                 GateStrategy::RedoDraft { .. } => {
                     // Second changes → reject (v1)

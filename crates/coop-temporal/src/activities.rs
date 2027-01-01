@@ -7,7 +7,7 @@ use temporalio_sdk::activities::{ActivityContext, ActivityError};
 use crate::adapters::{CoopGateway, CoopHttpAdapter};
 use serde_json::Value;
 
-use crate::domain::{Fleet, InvokeSkillArgs, RunSequenceArgs, SequenceStageResult};
+use crate::domain::{Fleet, InvokeSkillArgs};
 use crate::error::IntoActivityResult;
 
 #[derive(Clone)]
@@ -40,15 +40,6 @@ impl CoopActivities {
         fleet_id: String,
     ) -> Result<Fleet, ActivityError> {
         self.coop.load_fleet(&fleet_id).await.or_activity()
-    }
-
-    #[activity]
-    pub async fn run_sequence_stage(
-        self: std::sync::Arc<Self>,
-        _ctx: ActivityContext,
-        args: RunSequenceArgs,
-    ) -> Result<SequenceStageResult, ActivityError> {
-        self.coop.run_sequence(args).await.or_activity()
     }
 
     #[activity]
