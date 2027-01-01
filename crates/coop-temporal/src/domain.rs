@@ -118,6 +118,7 @@ impl ContractPipelineInput {
             if let Some(comment) = review_comment {
                 obj.insert("reviewComment".into(), json!(comment));
             }
+            obj.insert("workflow_id".into(), json!(self.workflow_id()));
             obj.insert(
                 "idempotencyKey".into(),
                 json!(format!(
@@ -416,6 +417,7 @@ mod tests {
             coop_security: None,
         };
         let data = input.hop_data(1, "2", Some("Align liability cap"));
+        assert_eq!(data["workflow_id"], "proc:procurement:contract:ctr:1");
         assert_eq!(data["reviewComment"], "Align liability cap");
         assert_eq!(
             data["idempotencyKey"],
