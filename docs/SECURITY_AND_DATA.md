@@ -103,7 +103,7 @@ Fleet id "procurement" (name "ProcureIQ")
 
 One Redis DB persists hub state (**not** a product named "Iris", and **not** Redis Iris). Set `COOP_REQUIRE_REDIS=1` in prod.
 
-**Modules:** `config` · `connectivity` · `auth` · `agents` · `fleets` · `results` · `runs` · `audit` · `migrate` · `keys` · `bootstrap`
+**Modules:** `config` · `connectivity` · `auth` · `agents` · `fleets` · `results` · `runs` · `audit` · `migrate` · `keys` · `bootstrap`. Planned overlay work adds graph and overlay records; proposed keys are in [LANGGRAPH_PLAN.md](./LANGGRAPH_PLAN.md).
 
 ### Key layout cheat sheet
 

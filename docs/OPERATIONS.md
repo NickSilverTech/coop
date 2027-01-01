@@ -43,6 +43,8 @@ When enabled, Coop traces A2A, MCP, and procurement hops. HTTP responses with st
 
 **Deprecated (ignored with warning):** `AGENTS_SERVICE_URL`, `AGENTS_INTERNAL_SECRET`, `MAS_BASE_URL`, `MAS_SECRET`, `COOP_MCP_URL`, `MCP_SERVER_SECRET`, `COOP_PEERS_JSON`, `COOP_FLEETS_JSON`. Register via `POST /agents/connect` instead.
 
+Planned overlay runner flag `COOP_GRAPH` is not shipped yet. See [LANGGRAPH_PLAN.md](./LANGGRAPH_PLAN.md).
+
 ### Connect-first recipes
 
 Requires `agent:register` + High assurance (`gateway-service-key` or Admin; **not** `operator-demo-key`). Kinds: `agents_http` · `mas` · `mcp` · `a2a_peer` / `peer`.

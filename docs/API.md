@@ -1,6 +1,6 @@
 # Coop Gateway API, Agent Registration & Trust Guide
 
-This document describes the HTTP / A2A JSON-RPC API served by `coop-gateway` (`coop-a2a`), how to register backend agents via `POST /agents/connect`, and how Coop's trust, assurance, and RBAC model works.
+This document describes the HTTP / A2A JSON-RPC API served by `coop-gateway` (`coop-a2a`), how to register backend agents via `POST /agents/connect`, and how Coop's trust, assurance, and RBAC model works. Planned graph and overlay endpoints are listed in [LANGGRAPH_PLAN.md](./LANGGRAPH_PLAN.md); they are not shipped yet.
 
 ---
 
