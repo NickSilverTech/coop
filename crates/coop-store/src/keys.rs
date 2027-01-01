@@ -102,7 +102,8 @@ pub fn run(workflow_id: &str) -> String {
     format!("coop:run:{workflow_id}")
 }
 
-/// Self-describing run folder for Redis Insight: `coop:run:{fleet}:{tenant}:{workflow_id}`.
+/// Self-describing run folder for Redis Insight: `coop:run:{fleet}:{tenant}:{run_suffix}`.
+/// Strips a redundant `proc:{fleet}:` prefix from `workflow_id` so folders don't duplicate `{fleet}`.
 pub fn run_folder(fleet_id: &str, tenant_id: &str, workflow_id: &str) -> String {
     let fleet = if fleet_id.is_empty() {
         "default"
@@ -114,7 +115,12 @@ pub fn run_folder(fleet_id: &str, tenant_id: &str, workflow_id: &str) -> String 
     } else {
         tenant_id
     };
-    format!("coop:run:{fleet}:{tenant}:{workflow_id}")
+    let prefix = format!("proc:{fleet}:");
+    let suffix = workflow_id
+        .strip_prefix(&prefix)
+        .or_else(|| workflow_id.strip_prefix("proc:"))
+        .unwrap_or(workflow_id);
+    format!("coop:run:{fleet}:{tenant}:{suffix}")
 }
 
 pub fn run_folder_steps(fleet_id: &str, tenant_id: &str, workflow_id: &str) -> String {
@@ -133,3 +139,20 @@ pub fn schema_marker() -> &'static str {
 
 /// Target schema version for this redesign.
 pub const SCHEMA_VERSION: &str = "2";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_folder_strips_redundant_proc_fleet_prefix() {
+        assert_eq!(
+            run_folder("procurement", "nvidia", "proc:procurement:contract:draft-1"),
+            "coop:run:procurement:nvidia:contract:draft-1"
+        );
+        assert_eq!(
+            run_folder("procurement", "nvidia", "nvidia-risk-1"),
+            "coop:run:procurement:nvidia:nvidia-risk-1"
+        );
+    }
+}

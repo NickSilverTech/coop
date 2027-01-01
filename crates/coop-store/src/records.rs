@@ -124,6 +124,12 @@ impl CoopStore {
             let tenant = result.tenant_id.as_deref().unwrap_or("shared");
             let run_key = keys::run_folder(fleet, tenant, wf);
             let steps_key = keys::run_folder_steps(fleet, tenant, wf);
+            let step_label = result
+                .skill
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&result.task_id);
+            let step_field = format!("{:013}:{step_label}:{}", result.created_at, result.task_id);
             let step_json = serde_json::to_string(result)?;
             let mut hset = redis::cmd("HSET");
             hset.arg(&run_key)
@@ -146,7 +152,7 @@ impl CoopStore {
                 hset.arg("last_backend").arg(kind);
             }
             pipe.add_command(hset);
-            pipe.hset(&steps_key, &result.task_id, step_json);
+            pipe.hset(&steps_key, step_field, step_json);
             if let Some(ttl) = self.result_ttl_secs() {
                 let ttl = ttl as i64;
                 pipe.expire(&run_key, ttl);
