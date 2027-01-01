@@ -101,30 +101,39 @@ async fn fleet_edges_grants_results_runs_schema() {
     assert!(got.has_fleet_scope(&fleet_id));
     assert!(got.identity_revision >= 1);
 
+    let wf_result = format!("proc:{}:exa:test", fleet_id);
     let task_id = format!("task-{}", nanos());
     store
         .put_result(&StoredResult {
             task_id: task_id.clone(),
+            workflow_id: Some(wf_result.clone()),
             fleet_id: Some(fleet_id.clone()),
+            tenant_id: Some("acme".into()),
             skill: Some("echo".into()),
             target_agent: Some(agent_id.clone()),
+            backend_kind: Some("Mcp".into()),
             principal_id: Some(principal_id.clone()),
             agent_id: Some(agent_id.clone()),
             status: "ok".into(),
             assurance: Some("low".into()),
             identity_revision: Some(got.identity_revision),
             fleet_revision: Some(loaded.revision),
+            artifact_name: Some("echo".into()),
+            mime_type: Some("application/json".into()),
             artifact_json: r#"{"ok":true}"#.into(),
             hops_json: None,
             created_at: 1,
         })
         .await
         .expect("put result");
-    assert!(store
-        .get_result(&task_id)
+    let steps = store
+        .get_run_steps(&fleet_id, "acme", &wf_result)
         .await
-        .expect("get result")
-        .is_some());
+        .expect("get run steps");
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].tenant_id.as_deref(), Some("acme"));
+    assert_eq!(steps[0].artifact_name.as_deref(), Some("echo"));
+    assert_eq!(steps[0].artifact_json, r#"{"ok":true}"#);
 
     let wf = format!("proc:{}:contract:test", fleet_id);
     store

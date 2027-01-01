@@ -190,6 +190,7 @@ impl HubService {
         );
 
         let backend_kind = format!("{:?}", primary.config().kind);
+        let backend_kind_for_store = backend_kind.clone();
         let attrs = SpanAttrs {
             metadata: json!({
                 "trust.band": auth.trust.as_str(),
@@ -223,7 +224,9 @@ impl HubService {
                         auth,
                         skill,
                         &target_id,
+                        &backend_kind_for_store,
                         &fleet_decision,
+                        &req,
                         &resp,
                     );
                     if let Some(err) = &resp.error {
@@ -249,7 +252,6 @@ impl HubService {
         .await?;
         Ok(result)
     }
-
     pub async fn authorize(
         &self,
         headers: &HeaderMap,
@@ -384,7 +386,6 @@ pub fn req_skill_target(req: &JsonRpcRequest) -> (&str, Option<&str>) {
     let target = req.params.get("target_agent").and_then(|v| v.as_str());
     (skill, target)
 }
-
 fn upstream_err(e: impl Into<anyhow::Error>) -> HubError {
     HubError::Upstream(e.into())
 }
