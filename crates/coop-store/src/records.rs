@@ -64,6 +64,20 @@ pub struct StoredRun {
     pub updated_at: u64,
 }
 
+fn infer_workflow_name(workflow_id: &str) -> Option<&'static str> {
+    let parts: Vec<&str> = workflow_id.split(':').collect();
+    if parts.len() >= 4 && parts[0] == "proc" {
+        match parts[2] {
+            "contract" => Some("ContractPipeline"),
+            "onboard" => Some("TenantOnboarding"),
+            "prepilot" => Some("PrePilotAnalysis"),
+            _ => None,
+        }
+    } else {
+        None
+    }
+}
+
 fn arg_opt<T: redis::ToRedisArgs>(cmd: &mut redis::Cmd, field: &str, val: Option<T>) {
     if let Some(v) = val {
         cmd.arg(field).arg(v);
@@ -139,6 +153,9 @@ impl CoopStore {
                 .arg(&result.status)
                 .arg("updated_at")
                 .arg(result.created_at);
+            if let Some(wf_name) = infer_workflow_name(wf) {
+                hset.arg("workflow_name").arg(wf_name);
+            }
             if let Some(fleet) = result.fleet_id.as_deref().filter(|s| !s.is_empty()) {
                 hset.arg("fleet_id").arg(fleet);
             }
