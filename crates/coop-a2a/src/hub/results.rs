@@ -12,114 +12,106 @@ pub(super) fn message_data_tenant(req: &JsonRpcRequest) -> Option<String> {
         .or_else(|| data.get("data").and_then(coop_domain::tenant_from_data))
 }
 
-fn message_data_field(req: &JsonRpcRequest, keys: &[&str]) -> Option<String> {
-    let data = message_from_params(&req.params).data_value()?;
-    let lookup = |obj: &serde_json::Value| {
-        keys.iter().find_map(|k| {
-            obj.get(*k)
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-        })
-    };
-    lookup(&data).or_else(|| data.get("data").and_then(lookup))
+const WORKFLOW_ID_KEYS: &[&str] = &["workflow_id", "workflowId", "run_id", "runId"];
+
+/// Call context grouped for [`persist_result`].
+pub(super) struct PersistMeta<'a> {
+    pub auth: &'a AuthContext,
+    pub skill: &'a str,
+    pub target_id: &'a str,
+    pub backend_kind: &'a str,
+    pub fleet_decision: &'a AuthorizationDecision,
 }
 
-/// Best-effort hop persistence (`coop:result:*`). Soft-fail unless Redis is required.
-pub(super) fn persist_result(
-    store: Option<&Arc<CoopStore>>,
-    auth: &AuthContext,
-    skill: &str,
-    target_id: &str,
-    backend_kind: &str,
-    fleet_decision: &AuthorizationDecision,
-    req: &JsonRpcRequest,
-    resp: &JsonRpcResponse,
-) {
-    let Some(store) = store else {
-        return;
-    };
-    let status = if resp.error.is_some()
-        || resp
-            .result
-            .as_ref()
-            .and_then(|r| r.pointer("/artifact/data/ok"))
+fn first_str(obj: &serde_json::Value, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|k| {
+        obj.get(*k)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    })
+}
+
+fn result_str(resp: &JsonRpcResponse, pointer: &str) -> Option<String> {
+    resp.result
+        .as_ref()
+        .and_then(|r| r.pointer(pointer))
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+}
+
+fn message_data_field(req: &JsonRpcRequest, keys: &[&str]) -> Option<String> {
+    let data = message_from_params(&req.params).data_value()?;
+    first_str(&data, keys).or_else(|| data.get("data").and_then(|d| first_str(d, keys)))
+}
+
+fn derive_status(resp: &JsonRpcResponse) -> &'static str {
+    let artifact_data = resp
+        .result
+        .as_ref()
+        .and_then(|r| r.pointer("/artifact/data"));
+    if resp.error.is_some()
+        || artifact_data
+            .and_then(|d| d.get("ok"))
             .and_then(|v| v.as_bool())
             == Some(false)
     {
         "error"
-    } else if resp
-        .result
-        .as_ref()
-        .and_then(|r| r.pointer("/artifact/data/partial"))
+    } else if artifact_data
+        .and_then(|d| d.get("partial"))
         .and_then(|v| v.as_bool())
         == Some(true)
     {
         "partial"
     } else {
         "ok"
+    }
+}
+
+/// Best-effort hop persistence (`coop:run:*` or standalone `coop:result:*`). Soft-fail unless Redis is required.
+pub(super) fn persist_result(
+    store: Option<&Arc<CoopStore>>,
+    meta: PersistMeta<'_>,
+    req: &JsonRpcRequest,
+    resp: &JsonRpcResponse,
+) {
+    let Some(store) = store else {
+        return;
     };
     let artifact_json = if let Some(err) = &resp.error {
         serde_json::json!({"code": err.code, "message": err.message}).to_string()
     } else {
         resp.result
             .as_ref()
-            .map(|v| v.to_string())
+            .map(ToString::to_string)
             .unwrap_or_else(|| "{}".into())
     };
-    let created_at = crate::unix_millis();
-    let hops_json = coop_domain::hops_summary_json(&artifact_json);
-    let artifact_name = resp
-        .result
-        .as_ref()
-        .and_then(|r| r.pointer("/artifact/name"))
-        .and_then(|v| v.as_str())
-        .map(str::to_string);
-    let mime_type = resp
-        .result
-        .as_ref()
-        .and_then(|r| r.pointer("/artifact/mime_type"))
-        .and_then(|v| v.as_str())
-        .map(str::to_string);
-    let tenant_id = resp
-        .result
-        .as_ref()
-        .and_then(|r| r.pointer("/coop_trust/tenant_id"))
-        .and_then(|v| v.as_str())
-        .map(str::to_string);
-    let workflow_id = message_data_field(req, &["workflow_id", "workflowId", "run_id", "runId"])
-        .or_else(|| {
-            resp.result
-                .as_ref()
-                .and_then(|r| {
-                    r.pointer("/artifact/data/workflow_id")
-                        .or_else(|| r.pointer("/artifact/data/workflowId"))
-                        .or_else(|| r.pointer("/artifact/data/run_id"))
-                        .or_else(|| r.pointer("/artifact/data/runId"))
-                })
-                .and_then(|v| v.as_str())
-                .map(str::to_string)
-        });
+    let workflow_id = message_data_field(req, WORKFLOW_ID_KEYS).or_else(|| {
+        resp.result
+            .as_ref()
+            .and_then(|r| r.pointer("/artifact/data"))
+            .and_then(|d| first_str(d, WORKFLOW_ID_KEYS))
+    });
     let stored = coop_store::StoredResult {
         task_id: resp.id.clone(),
         workflow_id,
-        fleet_id: fleet_decision.fleet_id.clone(),
-        tenant_id,
-        skill: Some(skill.to_string()),
-        target_agent: Some(target_id.to_string()),
-        backend_kind: Some(backend_kind.to_string()),
-        principal_id: Some(auth.principal.agent_id.clone()),
-        agent_id: auth.principal.mapped_agent_id().map(str::to_string),
-        status: status.into(),
-        assurance: Some(auth.trust.as_str().to_string()),
-        identity_revision: Some(auth.principal.identity_revision),
-        fleet_revision: fleet_decision.fleet_revision,
-        artifact_name,
-        mime_type,
+        fleet_id: meta.fleet_decision.fleet_id.clone(),
+        tenant_id: result_str(resp, "/coop_trust/tenant_id"),
+        skill: Some(meta.skill.to_string()),
+        target_agent: Some(meta.target_id.to_string()),
+        backend_kind: Some(meta.backend_kind.to_string()),
+        principal_id: Some(meta.auth.principal.agent_id.clone()),
+        agent_id: meta.auth.principal.mapped_agent_id().map(str::to_string),
+        status: derive_status(resp).into(),
+        assurance: Some(meta.auth.trust.as_str().to_string()),
+        identity_revision: Some(meta.auth.principal.identity_revision),
+        fleet_revision: meta.fleet_decision.fleet_revision,
+        artifact_name: result_str(resp, "/artifact/name"),
+        mime_type: result_str(resp, "/artifact/mime_type"),
+        hops_json: coop_domain::hops_summary_json(&artifact_json),
         artifact_json,
-        hops_json,
-        created_at,
+        created_at: crate::unix_millis(),
     };
     let store = store.clone();
     tokio::spawn(async move {

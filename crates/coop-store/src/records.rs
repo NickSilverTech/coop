@@ -65,16 +65,18 @@ pub struct StoredRun {
 }
 
 fn infer_workflow_name(workflow_id: &str) -> Option<&'static str> {
-    let parts: Vec<&str> = workflow_id.split(':').collect();
-    if parts.len() >= 4 && parts[0] == "proc" {
-        match parts[2] {
-            "contract" => Some("ContractPipeline"),
-            "onboard" => Some("TenantOnboarding"),
-            "prepilot" => Some("PrePilotAnalysis"),
-            _ => None,
-        }
-    } else {
-        None
+    let mut parts = workflow_id.split(':');
+    if parts.next() != Some("proc") {
+        return None;
+    }
+    let _fleet = parts.next()?;
+    let kind = parts.next()?;
+    parts.next()?; // require at least 4 segments
+    match kind {
+        "contract" => Some("ContractPipeline"),
+        "onboard" => Some("TenantOnboarding"),
+        "prepilot" => Some("PrePilotAnalysis"),
+        _ => None,
     }
 }
 

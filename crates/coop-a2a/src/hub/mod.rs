@@ -221,11 +221,13 @@ impl HubService {
                     results::attach_trust(&mut resp, auth, &target_id, &req);
                     results::persist_result(
                         self.store.as_ref(),
-                        auth,
-                        skill,
-                        &target_id,
-                        &backend_kind_for_store,
-                        &fleet_decision,
+                        results::PersistMeta {
+                            auth,
+                            skill,
+                            target_id: &target_id,
+                            backend_kind: &backend_kind_for_store,
+                            fleet_decision: &fleet_decision,
+                        },
                         &req,
                         &resp,
                     );
