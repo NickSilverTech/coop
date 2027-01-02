@@ -10,8 +10,9 @@
 |----------|-----|--------|
 | **Architecture** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Bounded contexts, crate map, request flow, skill catalogs |
 | **API** | [docs/API.md](docs/API.md) | HTTP endpoints, `/a2a`, `/fleets*`, `/identity/*`, `/results/*` |
-| **LangGraph & HITL** | [docs/LANGGRAPH.md](docs/LANGGRAPH.md) | Redis skill overlays, planned `coop-graph` runner, Temporal `GateDecision` waits, approver identity |
+| **LangGraph & HITL** | [docs/LANGGRAPH.md](docs/LANGGRAPH.md) | Redis skill overlays, `coop-graph` runner, Temporal `GateDecision` waits, approver identity |
 | **LangGraph plan** | [docs/LANGGRAPH_PLAN.md](docs/LANGGRAPH_PLAN.md) | Overlay implementation phases and verification checklist |
+| **LangGraph test** | [docs/LANGGRAPH_TEST.md](docs/LANGGRAPH_TEST.md) | How to run L1 overlay tests and a live G1 `contract.draft` hop |
 | **Security & Data** | [docs/SECURITY_AND_DATA.md](docs/SECURITY_AND_DATA.md) | Identity, assurance vs authority, provisioning API, fleets, Redis `schema=2` |
 | **Workflows & Procurement** | [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | Operating model, Temporal workflows, MCP backends, recipe flows |
 | **Operations** | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Env vars, connect-first curls, health probes, GCP/Cloud Run, Temporal Cloud, CI/CD |

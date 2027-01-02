@@ -28,11 +28,11 @@ Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [LANGGRAPH](./LANGG
 - [ ] Implement `CapabilityJourney` as workflow #2
 - [ ] Prod worker cutover to Temporal Cloud (see §5 DevOps)
 
-## 3. LangGraph (*how*, planned `coop-graph` overlays)
+## 3. LangGraph (*how*, `coop-graph` overlays)
 
-Ownership: gateway authenticates and dispatches one skill. Redis stores graph definitions and `agent + skill` overlay bindings. Planned `coop-graph` compiles and runs a bound overlay inside that hop. Lindle/MAS stay backends. Temporal is required for durable HITL waits. Redis is not a gate-resume store. Plan: [LANGGRAPH_PLAN.md](./LANGGRAPH_PLAN.md).
+Ownership: gateway authenticates and dispatches one skill. Redis stores graph definitions and `agent + skill` overlay bindings. `coop-graph` compiles and runs a bound overlay inside that hop. Lindle/MAS stay backends. Temporal is required for durable HITL waits. Redis is not a gate-resume store. Plan: [LANGGRAPH_PLAN.md](./LANGGRAPH_PLAN.md).
 
-- [ ] L1: Overlay runner, fill/override dispatch, Agent Card overlay skills, and G1 override on `agents-http` `contract.draft`/`contract.dpa` (native Agents templates + `draft.sections`; Agents fallback when runner is off)
+- [x] L1: Overlay runner, fill/override dispatch, Agent Card overlay skills, and G1 override on `agents-http` `contract.draft`/`contract.dpa` (native Agents templates + `draft.sections`; Agents fallback when runner is off)
 - [ ] L2: DPA loads prior MSA for the same `contractId` via `contract.read`; flag mismatches
 - [ ] L3: Optional clause interrupt (`needs_clause_review`) feeding Temporal phase gate
 - [ ] L4: G2 (`lindle.negotiate`) + G3 (MAS risk/compliance options) as overlays, no auto-attach

@@ -49,7 +49,7 @@ flowchart LR
 | `coop-identity` | Identity | AuthN (secret / OAuth2 / OIDC / mTLS) |
 | `coop-store` | infra | Redis store (auth, agents, fleets, results, runs, audit, planned graphs/overlays) |
 | `coop-a2a` | Routing | Gateway, adapters, demo sequencer |
-| `coop-graph` | Reasoning *(planned)* | Compile and run Redis overlay graphs inside one skill hop; ports call mapped backends |
+| `coop-graph` | Reasoning *(planned)* | Compile and run Redis overlay graphs inside one skill hop; node kinds are compiled tools; ports call mapped backends |
 | `coop-temporal` | Process | Temporal worker, `start`/`signal` CLIs |
 | `coop-tests` | — | Integration & invariant tests |
 

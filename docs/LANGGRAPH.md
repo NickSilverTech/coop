@@ -1,12 +1,12 @@
 # LangGraph Implementation & HITL Integration
 
-> **Rule:** **In-hop graph execution lives in the planned `coop-graph` crate as Redis-defined skill overlays.** `coop-gateway` (`coop-a2a`) authenticates, authorizes, and dispatches one skill. If the named agent has an overlay for that skill, `coop-graph` runs the bound graph and returns one hop artifact. **Human/agent HITL gates are authenticated by `coop-a2a`. Durable waits, timers, and `GateDecision` live in `coop-temporal`.** Redis stores graph definitions, overlay bindings, hop results, and run status. Redis is not a gate-resume store.
+> **Rule:** **In-hop graph execution lives in the `coop-graph` crate as Redis-defined skill overlays.** `coop-gateway` (`coop-a2a`) authenticates, authorizes, and dispatches one skill. If the named agent has an overlay for that skill, `coop-graph` runs the bound graph and returns one hop artifact. **Human/agent HITL gates are authenticated by `coop-a2a`. Durable waits, timers, and `GateDecision` live in `coop-temporal`.** Redis stores graph definitions, overlay bindings, hop results, and run status. Redis is not a gate-resume store.
 
 Coop has no official Rust LangGraph library. v1 is a Rust runner that uses LangGraph ideas: named nodes, edges, shared hop state, and compile-on-load. Graphs are data. Bindings decide which agent+skill runs which graph.
 
 In-hop draft payloads may pass through Coop. Lindle remains deal persist and source of truth. Coop does not store counterparties or contract aggregates.
 
-Implementation order and tests: [LANGGRAPH_PLAN.md](./LANGGRAPH_PLAN.md).
+Implementation order and tests: [LANGGRAPH_PLAN.md](./LANGGRAPH_PLAN.md). Hands-on L1 checks: [LANGGRAPH_TEST.md](./LANGGRAPH_TEST.md).
 
 ---
 
@@ -18,7 +18,7 @@ Implementation order and tests: [LANGGRAPH_PLAN.md](./LANGGRAPH_PLAN.md).
 | **HITL Wait State** | `coop-temporal` | Durable waits, `GATE_TIMEOUT` timers, `wait_condition`, `GateDecision` / `AnswerBatch` signals, and child-workflow handoffs. |
 | **Result / Run Records** | `coop-a2a` + `coop-store` | Persist hop results and Temporal run status in Redis (`coop:result:*` / `coop:run:*`). |
 | **Graph & overlay data** | `coop-store` | Persist graph definitions and `agent + skill` overlay bindings. |
-| **In-Hop Reasoning** | **`coop-graph`** (planned) | Compile and run a bound overlay graph inside one skill hop. Ports call mapped backends. |
+| **In-Hop Reasoning** | **`coop-graph`** | Compile and run a bound overlay graph inside one skill hop. Ports call mapped backends. |
 
 An overlay is **one public skill hop**. It may call native backend skills as ports. It does not own a journey, a human wait, or a sequence of public hops.
 
@@ -172,10 +172,15 @@ Always pass the same `contractId` across `contract.request`, `contract.draft`, a
 | Nodes | Named steps | LLM nodes when a provider is chosen |
 | Edges | Linear, plus simple conditionals | Broader branching |
 | Compiled graph | Validate and freeze on load from Redis | Versioned compiles |
+| Node kinds | Compiled tools in `crates/coop-graph/src/kinds/` | Generic parameterized glue kinds (later option) |
 | Checkpointer | No. Hop is stateless; Temporal owns waits | Only if one hop must survive mid-graph crash |
 | Interrupt | Return `needs_clause_review`; Temporal waits | No LangGraph resume loop |
 | Cycles / loops | Hard `max_steps` cap | Bounded retries |
 | Subgraphs | No | Reusable node packs |
+
+Graphs and overlay bindings are Redis data. The runner executes only the compiled node kinds in `coop-graph`. v1 kinds are `noop`, `assign`, `port`, `ingest`, `volume_band`, and `draft_sections`. A graph cannot invent a new kind at write time.
+
+**Later option:** keep the kinds module, then add generic parameterized tools such as `require`, `copy`, `band`, `merge`, and `collect`, and express G1 as a graph of those tools. That work is deferred so the current overlay path can finish first.
 
 ### G1 — Contract & DPA overlay (`agents-http`: `contract.draft` / `contract.dpa`)
 
@@ -265,7 +270,7 @@ curl -sS -X POST "$COOP_URL/fleets/procurement/runs/$WORKFLOW_ID/signal" \
 
 ## 8. Verification Checklist (L1–L5)
 
-- [ ] **L1**: Overlay runner loads Redis graphs. `agents-http` `contract.draft` / `contract.dpa` run G1 in override mode, call native Agents templates, and fall back to Agents when the runner is off. Fill mode still forwards a native skill.
+- [x] **L1**: Overlay runner loads Redis graphs. `agents-http` `contract.draft` / `contract.dpa` run G1 in override mode, call native Agents templates, and fall back to Agents when the runner is off. Fill mode still forwards a native skill.
 - [ ] **L2**: `contract.dpa` loads the prior MSA for the same `contractId` and surfaces mismatches in output.
 - [ ] **L3**: `needs_clause_review` is a non-error hop payload. `ContractPipeline` still waits at `human.review_drafts`. `GateDecision(changes)` re-runs G1 with `review_comment`.
 - [ ] **L4**: G2 (`lindle.negotiate`) and G3 (MAS `negotiate.execute` / `vote`) wired as overlays behind existing skills, without auto-attach.

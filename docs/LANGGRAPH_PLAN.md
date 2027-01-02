@@ -3,7 +3,7 @@
 This is the build plan for the design in [LANGGRAPH.md](./LANGGRAPH.md). Do not implement until that spec is the working agreement. Do not restore `procurement.sequence` as a graph.
 
 **Branch:** `feat/langgraph`  
-**Crate:** planned `coop-graph` (not in the workspace yet)  
+**Crate:** `coop-graph`  
 **First example:** G1 on `agents-http` for `contract.draft` and `contract.dpa`
 
 Items marked **proposed** are the recommended implementation surface. They follow existing Coop HTTP / Redis patterns. They were not separately locked as product decisions.
@@ -50,7 +50,7 @@ coop:graph:{id}                         STRING/JSON  graph definition
 coop:index:graphs                       SET          graph ids
 coop:overlay:{agent_id}:{skill}         STRING/JSON  binding
 coop:agent:{agent_id}:overlays          SET          overlay skill ids for that agent
-coop:index:overlays                     SET          {agent_id}:{skill}
+coop:index:overlays                     SET          overlay Redis keys
 ```
 
 Do not store deal aggregates, counterparties, or HITL wait state on these keys.
@@ -137,6 +137,7 @@ G1 draft binding:
 | HTTP | `crates/coop-a2a/src/bin/gateway.rs`, `http/` | Graph and overlay CRUD |
 | Redis | `crates/coop-store/src/keys.rs` and a new store module | Persist graphs and bindings |
 | Native Agents routes | `crates/coop-registry/src/backends/lindle.rs` | Unchanged public catalog; G1 ports reuse these routes |
+| Node kinds | `crates/coop-graph/src/kinds/` | Compiled instruction set. Compile and run look up this module |
 | Temporal hops | `crates/coop-temporal/src/workflows/mod.rs`, `domain.rs` | Keep three public hops. `needs_clause_review` must stay non-error |
 | Contract id | `ContractPipelineInput.hop_data` | Include the same `contractId` on every draft hop |
 
@@ -145,6 +146,7 @@ G1 draft binding:
 ### L1a — crate, store, compile-on-load
 
 - Add `coop-graph` with graph/binding types, validation, and a linear/conditional runner.
+- Keep compiled node kinds in `crates/coop-graph/src/kinds/`. Compile and run look up that module.
 - Persist graphs and overlays in Redis. Load and compile on write and on gateway boot.
 - Reject graphs that exceed `max_steps`, miss the entry node, or name unknown node kinds.
 - No hub dispatch change yet.
@@ -196,34 +198,34 @@ G1 draft binding:
 
 ### Unit
 
-- [ ] Graph compile rejects missing entry, unknown node, and oversized `max_steps`
-- [ ] Runner executes linear nodes and a simple conditional edge
-- [ ] Runner stops at `max_steps`
-- [ ] Fill mode forwards when the agent has the native skill
-- [ ] Fill mode runs the graph when the agent lacks the native skill
-- [ ] Override mode runs the graph even when the native skill exists
-- [ ] No native skill and no overlay returns the current unsupported-skill error
-- [ ] Overlay write without `agent:register` + High is denied
-- [ ] Nested port AuthZ uses the original caller and rejects a cross-fleet port target
-- [ ] Native port with `bypass_overlay` does not re-enter G1
-- [ ] Agent Card includes overlay skills and marks them overlay
+- [x] Graph compile rejects missing entry, unknown node, and oversized `max_steps`
+- [x] Runner executes linear nodes and a simple conditional edge
+- [x] Runner stops at `max_steps`
+- [x] Fill mode forwards when the agent has the native skill
+- [x] Fill mode runs the graph when the agent lacks the native skill
+- [x] Override mode runs the graph even when the native skill exists
+- [x] No native skill and no overlay returns the current unsupported-skill error
+- [x] Overlay write without `agent:register` + High is denied
+- [x] Nested port AuthZ uses the original caller and rejects a cross-fleet port target
+- [x] Native port with `bypass_overlay` does not re-enter G1
+- [x] Agent Card includes overlay skills and marks them overlay
 - [ ] `needs_clause_review` is not a hop error
-- [ ] G1 output includes Agents template fields and `draft.sections`
+- [x] G1 output includes Agents template fields and `draft.sections`
 
 ### Integration
 
-- [ ] Redis round-trip for graph + binding, then gateway reload compiles them
-- [ ] `POST /a2a` `contract.draft` on `agents-http` with G1 override returns one hop artifact
-- [ ] Same `contractId` on request / draft / dpa hits one Agents grain
+- [x] Redis round-trip for graph + binding, then gateway reload compiles them
+- [x] `POST /a2a` `contract.draft` on `agents-http` with G1 override returns one hop artifact
+- [x] Same `contractId` on request / draft / dpa hits one Agents grain
 - [ ] `contract.dpa` G1 reads the prior MSA grain and reports a seeded mismatch
-- [ ] Runner off: `contract.draft` matches current Agents route output
+- [x] Runner off: `contract.draft` matches current Agents route output
 - [ ] Overlay skill missing from an unbound agent stays absent from routing and the card
 - [ ] `ContractPipeline` still runs `contract.request` → `contract.draft` → `contract.dpa` → `human.review_drafts`
 - [ ] `GateDecision(changes)` re-runs those hops with `review_comment`
 
 ### Manual
 
-- [ ] Connect `agents-http`, write `g1` and the two bindings, then call `POST /a2a`
+- [x] Connect `agents-http`, write `g1` and the two bindings, then call `POST /a2a`
 - [ ] Start `ContractPipeline` with live hops (`COOP_DRY_RUN=0`) and the same `contractId`
 - [ ] Confirm Temporal UI still waits at `human.review_drafts`
 - [ ] Signal `changes` once and confirm G1 re-runs with the comment
@@ -237,3 +239,4 @@ G1 draft binding:
 - Checkpointer
 - Fleet-scoped bindings
 - Changing Temporal workflow topology
+- Generic parameterized node kinds (`require`, `copy`, `band`, `merge`, `collect`) and rewriting G1 onto those tools. The kinds module is the later home for that option. Current G1 kinds stay `ingest`, `volume_band`, and `draft_sections`.
